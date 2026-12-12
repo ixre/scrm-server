@@ -103,6 +103,12 @@ func (s *AcquisitionService) GetMetrics(ctx context.Context, in q.AcquisitionQue
 		}
 		out.Orders, out.RevenueFen = r.Orders, r.RevenueFen
 	}
+	// Calls can span multiple sources/owners. Do not present unallocated shared
+	// plan costs as this dimension's spend or a misleading zero-cost conversion.
+	if in.Source != "" || in.OwnerUserID != "" {
+		out.CostIncomplete = true
+		return out, nil
+	}
 	// Include costs even when a paid call produced no candidates. Scope by plans and current actor.
 	plans := acqDB(ctx, models.DB).Model(&models.CrmAcquisitionPlan{})
 	if !acqManager(ctx) {

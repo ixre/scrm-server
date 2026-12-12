@@ -121,7 +121,7 @@ func acquisitionWrite(ctx context.Context, key, kind string, input, out any, fn 
 			if old.InputHash != hash {
 				return errors.New("请求标识已用于其他内容")
 			}
-			return json.Unmarshal(old.Payload, out)
+			return acquisitionResponse(ctx, tx, old.Payload, out)
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
@@ -138,8 +138,49 @@ func acquisitionWrite(ctx context.Context, key, kind string, input, out any, fn 
 		if err = createCRM(tx, &e); err != nil {
 			return err
 		}
-		return json.Unmarshal(raw, out)
+		return acquisitionResponse(ctx, tx, raw, out)
 	})
+}
+
+// Shared free-form analysis cannot be safely split by recommendation. Its immutable
+// input scope must remain readable, including when returning an idempotent receipt.
+func acquisitionReadableAnalysis(ctx context.Context, tx *gorm.DB, raw json.RawMessage) json.RawMessage {
+	var scope struct {
+		TargetIDs []string `json:"target_ids"`
+	}
+	if json.Unmarshal(raw, &scope) != nil || len(scope.TargetIDs) == 0 || len(scope.TargetIDs) > 10 {
+		return nil // Legacy results without an input scope require fresh research.
+	}
+	for _, id := range scope.TargetIDs {
+		if _, err := acqTarget(ctx, tx, id, false); err != nil {
+			return nil
+		}
+	}
+	return raw
+}
+
+func acquisitionResponse(ctx context.Context, tx *gorm.DB, raw json.RawMessage, out any) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	if analysis, ok := fields["analysis"]; ok {
+		if acquisitionReadableAnalysis(ctx, tx, analysis) == nil {
+			delete(fields, "analysis")
+		}
+	}
+	if target, ok := fields["target"]; ok {
+		var filtered json.RawMessage
+		if err := acquisitionResponse(ctx, tx, target, &filtered); err != nil {
+			return err
+		}
+		fields["target"] = filtered
+	}
+	filtered, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(filtered, out)
 }
 func acqPlan(ctx context.Context, tx *gorm.DB, id string, write bool) (models.CrmAcquisitionPlan, error) {
 	var p models.CrmAcquisitionPlan
@@ -312,6 +353,7 @@ func (s *AcquisitionService) GetTarget(ctx context.Context, id string) (Acquisit
 		return out, err
 	}
 	out.Target = t
+	out.Target.Analysis = acquisitionReadableAnalysis(ctx, models.DB, t.Analysis)
 	if err = acqDB(ctx, models.DB).Where("id=?", t.ProspectID).First(&out.Prospect).Error; err != nil {
 		return out, err
 	}
@@ -340,7 +382,7 @@ func (s *AcquisitionService) GetTarget(ctx context.Context, id string) (Acquisit
 		if e == nil {
 			var input acquisitionJobInput
 			_ = json.Unmarshal(latest.Input, &input)
-			out.AnalysisStale = input.Versions[t.ID] != t.Version
+			out.AnalysisStale = len(out.Target.Analysis) == 0 || input.Versions[t.ID] != t.Version
 			p, e := acqPlan(ctx, models.DB, t.PlanID, false)
 			out.AnalysisStale = out.AnalysisStale || e != nil || p.Version != input.Request.ExpectedPlanVersion || input.ConfigVersion != s.ConfigVersion
 		} else {

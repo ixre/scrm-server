@@ -334,9 +334,10 @@ func ProcessAcquisitionJobs(ctx context.Context, limit int) error {
 func (s *AcquisitionService) runAcquisitionJob(parent context.Context, j models.CrmAcquisitionJob) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
+	callID := ""
 	defer func() {
 		if recover() != nil {
-			_ = finishAcquisitionJob(context.WithoutCancel(parent), j, "needs_reconcile", map[string]string{"message": "执行中断，请核对调用费用"}, false, 0, nil)
+			_ = finishAcquisitionJob(context.WithoutCancel(parent), j, "needs_reconcile", map[string]string{"message": "执行中断，请核对调用费用", "call_id": callID}, false, 0, nil)
 		}
 	}()
 	var input acquisitionJobInput
@@ -349,7 +350,7 @@ func (s *AcquisitionService) runAcquisitionJob(parent context.Context, j models.
 		if called {
 			status = "needs_reconcile"
 		}
-		_ = finishAcquisitionJob(context.WithoutCancel(parent), j, status, map[string]string{"message": message}, !called, 0, nil)
+		_ = finishAcquisitionJob(context.WithoutCancel(parent), j, status, map[string]string{"message": message, "call_id": callID}, !called, 0, nil)
 	}
 	if input.ConfigVersion != s.ConfigVersion {
 		fail("配置已变化，请重新提交", false)
@@ -406,6 +407,7 @@ func (s *AcquisitionService) runAcquisitionJob(parent context.Context, j models.
 			return
 		}
 		page, e := s.Source.Search(ctx, a.SourceQuery{City: p.City, Districts: []string{p.District}, Categories: []string{p.Category}, Limit: j.ReservedCandidates})
+		callID = page.CallID
 		if e != nil || ctx.Err() != nil {
 			fail("来源调用结果未知，请对账后重新确认", true)
 			return
@@ -498,7 +500,7 @@ func (s *AcquisitionService) runAcquisitionJob(parent context.Context, j models.
 	var analysis json.RawMessage
 	for _, id := range input.Request.TargetIDs {
 		var t models.CrmAcquisitionTarget
-		if acqDB(ctx, models.DB).First(&t, "id=?", id).Error != nil || t.AnalysisKey != key || len(t.Analysis) == 0 {
+		if acqDB(ctx, models.DB).First(&t, "id=?", id).Error != nil || t.AnalysisKey != key || acquisitionReadableAnalysis(ctx, models.DB, t.Analysis) == nil {
 			cached = false
 			break
 		}
@@ -529,7 +531,10 @@ func (s *AcquisitionService) runAcquisitionJob(parent context.Context, j models.
 		fail("研究未确认完成，请核对调用费用；不会自动重发", true)
 		return
 	}
-	raw, _ := json.Marshal(result)
+	raw, _ := json.Marshal(struct {
+		a.Analysis
+		TargetIDs []string `json:"target_ids"`
+	}{Analysis: result, TargetIDs: input.Request.TargetIDs})
 	e = finishAcquisitionJob(parent, j, "succeeded", map[string]any{"analysis": result}, result.CostKnown, result.CostFen, func(tx *gorm.DB) error {
 		for id, version := range input.Versions {
 			t, e := acqTarget(ctx, tx, id, true)

@@ -58,14 +58,16 @@ type AcquisitionCRMRequest struct {
 	RecordID string `json:"record_id"`
 }
 type AcquisitionQuery struct {
-	PlanID   string `json:"plan_id"`
-	Cursor   string `json:"cursor"`
-	PageSize int    `json:"page_size"`
-	Keyword  string `json:"keyword"`
-	Status   string `json:"status"`
-	Mine     bool   `json:"mine"`
-	From     string `json:"from"`
-	To       string `json:"to"`
+	PlanID      string `json:"plan_id"`
+	Source      string `json:"source"`
+	OwnerUserID string `json:"owner_user_id"`
+	Cursor      string `json:"cursor"`
+	PageSize    int    `json:"page_size"`
+	Keyword     string `json:"keyword"`
+	Status      string `json:"status"`
+	Mine        bool   `json:"mine"`
+	From        string `json:"from"`
+	To          string `json:"to"`
 }
 type AcquisitionOutcomeRequest struct {
 	AcquisitionActionRequest

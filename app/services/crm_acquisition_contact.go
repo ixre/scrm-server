@@ -136,6 +136,15 @@ func (s *AcquisitionService) VerifyContact(ctx context.Context, in q.Acquisition
 		} else if !errors.Is(e, gorm.ErrRecordNotFound) {
 			return nil, e
 		}
+		if t.ContactID != "" && t.ContactID != c.ID {
+			var outcomes int64
+			if e = acqDB(ctx, tx).Model(&models.CrmAcquisitionEvent{}).Where("target_id=? AND kind IN ('contacted','need_confirmed','visit_confirmed','manual_order','order_linked')", t.ID).Count(&outcomes).Error; e != nil {
+				return nil, e
+			}
+			if t.LeadID != "" || t.CustomerID != "" || t.AppointmentID != "" || outcomes > 0 {
+				return nil, errors.New("该联系人已有CRM、预约或跟进记录，不能直接换人；请为另一联系人建立独立跟进计划")
+			}
+		}
 		t.ContactID = c.ID
 		link := models.CrmAcquisitionContactLink{AcquisitionBase: acquisitionBase(ctx), ProspectID: t.ProspectID, ContactID: c.ID, Role: in.Role, VerifiedAt: time.Now()}
 		var old models.CrmAcquisitionContactLink

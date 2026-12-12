@@ -131,6 +131,15 @@ func (s *AcquisitionService) RecordOutcome(ctx context.Context, in q.Acquisition
 			if e = acqDB(ctx, tx).Model(&old).Update("reversed", true).Error; e != nil {
 				return nil, e
 			}
+			if old.Kind == "visit_confirmed" && old.RelatedEventID != "" && t.AppointmentID == old.RelatedEventID && t.AppointmentStatus == "visited" {
+				var remaining int64
+				if e = acqDB(ctx, tx).Model(&models.CrmAcquisitionEvent{}).Where("target_id=? AND related_event_id=? AND kind='visit_confirmed' AND reversed=false", t.ID, t.AppointmentID).Count(&remaining).Error; e != nil {
+					return nil, e
+				}
+				if remaining == 0 {
+					t.AppointmentStatus = "scheduled"
+				}
+			}
 			ev.RelatedEventID = old.ID
 		default:
 			return nil, errors.New("不支持的效果事件")
@@ -188,6 +197,12 @@ func acqVisibleTargets(ctx context.Context, tx *gorm.DB, in q.AcquisitionQuery) 
 	}
 	if in.PlanID != "" {
 		db = db.Where("plan_id=?", in.PlanID)
+	}
+	if in.Source != "" {
+		db = db.Where("prospect_id IN (SELECT id FROM crm_acquisition_prospect WHERE tenant_id=? AND source=? AND deleted_at IS NULL)", identity.TenantID(ctx), in.Source)
+	}
+	if in.OwnerUserID != "" {
+		db = db.Where("owner_user_id=?", in.OwnerUserID)
 	}
 	return db
 }
