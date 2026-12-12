@@ -618,7 +618,7 @@ var defaultRoles = []struct {
 }{
 	{"admin", "租户管理员", constants.StringArrayField{"crm:*:full"}, false},
 	{"manager", "销售经理", constants.StringArrayField{"crm:*:read", "crm:*:write", "crm:manage:full", "crm:data:all", "crm:pool:manage", "crm:pool:assign", "crm:customer:transfer", "crm:quota:manage", "crm:dedup:manage", "crm:score:manage", "crm:user:create", "crm:smart_card:full", "crm:risk:full", "crm:marketing_ext:full", "crm:group_sop:full"}, false},
-	{"sales", "销售", constants.StringArrayField{"crm:customer:read", "crm:customer:write", "crm:contact:read", "crm:contact:write", "crm:lead:read", "crm:lead:write", "crm:opportunity:read", "crm:opportunity:write", "crm:followup:read", "crm:followup:write", "crm:order:read", "crm:order:write", "crm:smart_card:full", "crm:dashboard:read", "crm:todo:read", "crm:todo:write", "crm:pool:read", "crm:pool:write", "crm:pipeline:read", "crm:product:read", "crm:quick_remark:read", "crm:quick_followup:read", "crm:followup_view:read", "crm:followup_comment:read", "crm:followup_comment:write", "crm:batch:write", "crm:field_def:read", "crm:field_value:read", "crm:field_value:write", "crm:channel_interaction:read", "crm:channel_interaction:write", "crm:channel_task:read", "crm:channel_task:write"}, true},
+	{"sales", "销售", constants.StringArrayField{"crm:customer:read", "crm:customer:write", "crm:contact:read", "crm:contact:write", "crm:lead:read", "crm:lead:write", "crm:acquisition:read", "crm:acquisition:manage", "crm:opportunity:read", "crm:opportunity:write", "crm:followup:read", "crm:followup:write", "crm:order:read", "crm:order:write", "crm:smart_card:full", "crm:dashboard:read", "crm:todo:read", "crm:todo:write", "crm:pool:read", "crm:pool:write", "crm:pipeline:read", "crm:product:read", "crm:quick_remark:read", "crm:quick_followup:read", "crm:followup_view:read", "crm:followup_comment:read", "crm:followup_comment:write", "crm:batch:write", "crm:field_def:read", "crm:field_value:read", "crm:field_value:write", "crm:channel_interaction:read", "crm:channel_interaction:write", "crm:channel_task:read", "crm:channel_task:write"}, true},
 }
 
 var defaultStages = []struct {
@@ -1375,7 +1375,7 @@ type LoginResult struct {
 func crmPermsToAuthorities(roleCode string, perms []string) []string {
 	auth := append([]string{}, perms...)
 	bridges := map[string][]string{
-		"risk": {"BizSensitiveWord", "BizRiskCenter"}, "sensitive_word": {"BizSensitiveWord"}, "group_sop": {"BizGroupSop"}, "marketing_ext": {"BizMarketingExt"}, "smart_card": {"BizSmartCard"}, "customer": {"BizCustomerInfo", "BizDeleteCustomer"}, "customer_tag": {"BizCustomerTag"}, "customer_loss": {"BizCustomerLoss"}, "channel_config": {"BizContactWay"}, "mass_msg": {"BizMassMsg"}, "welcome_msg": {"BizWelcomeMsg"}, "group_chat": {"BizCustomerGroupChat"}, "msg_arch": {"BizMsgArch"}, "role": {"BizRole"}, "user": {"BizStaff"},
+		"acquisition": {"BizAcquisition"}, "risk": {"BizSensitiveWord", "BizRiskCenter"}, "sensitive_word": {"BizSensitiveWord"}, "group_sop": {"BizGroupSop"}, "marketing_ext": {"BizMarketingExt"}, "smart_card": {"BizSmartCard"}, "customer": {"BizCustomerInfo", "BizDeleteCustomer"}, "customer_tag": {"BizCustomerTag"}, "customer_loss": {"BizCustomerLoss"}, "channel_config": {"BizContactWay"}, "mass_msg": {"BizMassMsg"}, "welcome_msg": {"BizWelcomeMsg"}, "group_chat": {"BizCustomerGroupChat"}, "msg_arch": {"BizMsgArch"}, "role": {"BizRole"}, "user": {"BizStaff"},
 	}
 	for resource, names := range bridges {
 		full := HasCRMPermission(perms, "crm:"+resource+":full")
@@ -1969,6 +1969,16 @@ type CrmLeadService struct{}
 func NewCrmLead() *CrmLeadService { return &CrmLeadService{} }
 
 func (s CrmLeadService) Create(ctx context.Context, userID string, req models.CrmLead) (models.CrmLead, error) {
+	var result models.CrmLead
+	err := models.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		result, err = createLeadTx(ctx, tx, userID, req)
+		return err
+	})
+	return result, err
+}
+
+func createLeadTx(ctx context.Context, tx *gorm.DB, userID string, req models.CrmLead) (models.CrmLead, error) {
 	req.ID, req.TenantID = id_generator.StringID(), identity.TenantID(ctx)
 	if userID != identity.UserID(ctx) {
 		return req, ErrCustomerAccess
@@ -1991,13 +2001,10 @@ func (s CrmLeadService) Create(ctx context.Context, userID string, req models.Cr
 			req.OwnerUserID = userID
 		}
 	}
-	err := models.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := validateLead(ctx, tx, &req); err != nil {
-			return err
-		}
-		return createCRM(tx, &req)
-	})
-	return req, err
+	if err := validateLead(ctx, tx, &req); err != nil {
+		return req, err
+	}
+	return req, createCRM(tx, &req)
 }
 
 func (s CrmLeadService) Update(ctx context.Context, id string, req models.CrmLead) (models.CrmLead, error) {

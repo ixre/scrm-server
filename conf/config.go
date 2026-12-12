@@ -18,6 +18,7 @@ type config struct {
 	Storage       StorageConfig
 	WeWork        weWorkConfig
 	WecomProvider WecomProviderConfig
+	Acquisition   AcquisitionConfig
 }
 
 // WecomProviderConfig is configured by the service operator, never by tenants.
@@ -206,4 +207,15 @@ func SetupTestSetting() error {
 	Settings.Redis.IdleTimeout = Settings.Redis.IdleTimeout * time.Second
 	Settings.Redis.ReadTimeout = Settings.Redis.ReadTimeout * time.Second
 	return nil
+}
+
+// AcquisitionConfig is operator-owned; secrets are read from the named environment variable.
+type AcquisitionConfig struct {
+	Enabled           bool
+	ModelBaseURL      string
+	ModelAPIKeyEnv    string
+	Model             string
+	ConfigVersion     string
+	WebSearchURL      string
+	MaxRequestCostFen int64
 }

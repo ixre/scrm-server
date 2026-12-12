@@ -48,6 +48,7 @@ func Start() {
 
 	// Phase 4：自动化定时任务（SOP执行/客户评分/自动打标签）
 	RegisterCrmAutomationTasks()
+	RegisterAcquisitionTasks()
 
 	log.Sugar.Infow("Tasks Running")
 }
