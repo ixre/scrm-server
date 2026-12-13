@@ -8,14 +8,14 @@ import (
 
 	"core/app/constants"
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"gorm.io/gorm"
 )
 
 func customerBusinessDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := regressionDB(t)
-	sql, err := migrations.Files.ReadFile("0021_customer_business_reads.sql")
+	sql, err := testschema.Files.ReadFile("0021_customer_business_reads.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(sql)).Error)
 	requireNoError(t, db.Exec(string(sql)).Error)

@@ -103,6 +103,8 @@ scrm-server/
 
 ## 数据库迁移
 - **模型结构同步**：改 Model 定义，`AutoMigration: true` 时启动会同步表、字段及索引，也可能调整已有列定义。正式环境关闭启动迁移，由部署流程控制。
+- **空库基线**：`migrations/0001_init.sql` 是原 0001–0040 的最终结构，包含索引、触发器及全文检索配置。首次迁移在模型建表前检查当前 schema，只有无业务表且迁移账本为空时才执行基线。DDL 与版本登记在同一事务中完成。PostgreSQL 需提供 zhparser、btree_gin 和 pg_trgm 扩展。
+- **旧库升级**：已完整登记旧版 0001–0040 的库直接追加基线标记，保留历史记录和数据。缺少旧版本的库须先用旧版（7c014c9）迁至 0040。历史迁移回归测试从本地 Git 提交 7c014c9 读取样本，运行和部署无需 Git。禁止在基线新库运行旧版迁移程序。后续版本从 `migrations/0002_名称.sql` 开始，文件名不得与任何历史文件重名。基线发布后只追加增量，勿修改已发布的 SQL。
 - **需要版本化的字段调整和数据迁移**：在 `migrations/` 加 `.sql` 文件，然后执行：
   ```bash
   go run ./cmd/migrate -schema-only   # 仅执行结构迁移，不额外导入旧企微数据到 CRM
@@ -140,14 +142,7 @@ go run .   # 需 PostgreSQL + Redis 就绪，config.yaml 配好
 
 此次同时修复了话术详情更新中的空批次/错误字段和非事务写入，以及批量读取群发任务、欢迎语时只返回第一条的问题。接口的嵌套字段名称不变。原有 `char(n)` 字段读取带空格，聚合匹配内部会规范化企业 ID，不改变对外字段类型。
 
-`0011` 增加 21 个与实际筛选/排序匹配的索引（包括租户 + 共享客户 JSONB 的 GIN 组合索引，排除软删除记录），AutoMigrate 与手工迁移共享同一份定义。共享客户索引使用 PostgreSQL 官方 `btree_gin` 扩展，由迁移安装；部署迁移账号需要数据库的扩展创建权限。`0012` 从主记录补全历史子记录缺失的企业字段，不覆盖已有非空企业字段。`0013` 删除未使用且重复遮盖 JSON 企业 ID 的 `quick_reply.corp_id`，并把欢迎语标题从 `char(128)` 改为 `varchar(128)`，去除定长补空格。若旧 `corp_id` 仍有非空值，迁移主动失败并回滚，必须先核实和迁移其业务含义。升级旧库时，先备份并在副本验证，然后停止旧服务、执行脚本、启动新服务；旧代码仍写入已废弃的 `corp_id`，本次字段删除不支持旧新版同时运行。执行：
-
-```bash
-# PGHOST / PGPORT / PGUSER / PGDATABASE 指向已确认的目标数据库。
-psql -X -v ON_ERROR_STOP=1 -f scripts/migrate_model_refactor.sql
-```
-
-该脚本在一个事务内执行 `0011`—`0013` 并登记版本，可重复执行，不执行或标记 `0006`。不删除任何业务表、业务 ID 或已有索引，也不新增物理外键。
+`0011` 增加 21 个与实际筛选/排序匹配的索引（包括租户 + 共享客户 JSONB 的 GIN 组合索引，排除软删除记录），AutoMigrate 与手工迁移共享同一份定义。共享客户索引使用 PostgreSQL 官方 `btree_gin` 扩展，由迁移安装；部署迁移账号需要数据库的扩展创建权限。`0012` 从主记录补全历史子记录缺失的企业字段，不覆盖已有非空企业字段。`0013` 删除未使用且重复遮盖 JSON 企业 ID 的 `quick_reply.corp_id`，并把欢迎语标题从 `char(128)` 改为 `varchar(128)`，去除定长补空格。若旧 `corp_id` 仍有非空值，迁移主动失败并回滚，必须先核实和迁移其业务含义。以上为旧版升级记录。原独立 SQL 脚本已移除，未完成历史迁移时使用旧版迁移程序升级至 0040。
 
 已有百万级数据的正式环境应关闭启动时的 `AutoMigration`，由部署流程管理迁移。上述脚本使用普通 `CREATE INDEX`，建索引期间会阻塞对应表的写入；不能当作在线无停机升级。需要缩短停写时间时，可先按 `0011` 的相同定义，在事务外逐个执行 `CREATE INDEX CONCURRENTLY`，检查索引有效性后再安排字段迁移与服务切换。并发建索引失败可能留下无效的同名索引，必须处理后重试，不能只凭 `IF NOT EXISTS` 判断完成。
 
@@ -232,7 +227,7 @@ go test ./internal/dispatch -run 'Test(FormTimeBinding|ActionIDsComeFromPayload|
 - 已接受报价可一键转合同，复制主题、客户、商机、负责人及最终金额，生成**合同草稿**并保存 `crm_quote.order_id`。报价优惠已计入合同 `amount`，不能再扣减一次。重复点击返回原合同；合同与报价回链在同一事务中保存。已转合同报价和关联的合同保留业务记录，不能直接删除。
 - 合同详情展示合同信息、金额及签约日期，可确认签约并打开回款管理。专用签约接口只变更锁定草稿的状态与签约日期，不回写客户端旧金额。
 
-上线前需新增 `crm_quote.order_id`：开启 AutoMigration 时由模型迁移创建；关闭时应执行 `migrations/0008_quote_order_link.sql`，或按本仓库迁移流程运行 `go run ./cmd/migrate`。迁移只增加可空字段与索引，不回填或修改原报价金额。本轮测试使用无业务数据的临时 PostgreSQL，没有执行生产迁移。
+上线前需新增 `crm_quote.order_id`：开启 AutoMigration 时由模型迁移创建；请按本仓库迁移流程运行 `go run ./cmd/migrate`。迁移只增加可空字段与索引，不回填或修改原报价金额。本轮测试使用无业务数据的临时 PostgreSQL，没有执行生产迁移。
 
 ```bash
 SCRM_TEST_DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:PORT/TEST_DB?sslmode=disable' go test -race ./app/services -run 'Test(LeadConversion|LeadPool|QuoteWorkflow|QuoteConversionRollback|OpportunityWorkflow|SalesJourney)Regression$' -count=1

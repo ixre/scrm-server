@@ -1,6 +1,6 @@
 // 手工数据库迁移入口。
 //
-// 按配置连接数据库并运行 AutoMigrate，再应用 migrations/*.sql。
+// 空库使用完整基线，已有库按配置同步模型并执行增量迁移。
 //
 // 幂等：只执行未记录进 schema_migrations 的 SQL 文件。
 //
@@ -36,10 +36,10 @@ func main() {
 	schemaOnly := flag.Bool("schema-only", false, "apply schema migrations without importing legacy CRM data")
 	flag.Parse()
 
-	// 连接 + AutoMigrate（新增字段/表）。种子数据初始化在正常启动时做，这里不做。
+	// 基线检测必须早于模型建表。
 	models.SetupSchema()
 
-	if err := migrate.Apply(models.DB); err != nil {
+	if err := migrate.ApplySchema(models.DB); err != nil {
 		log.Fatalf("[migrate] apply: %v", err)
 	}
 	log.Println("[migrate] schema migrations done")

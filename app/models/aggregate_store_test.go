@@ -14,6 +14,7 @@ import (
 	"core/app/constants"
 	"core/app/dto"
 	"core/common/id_generator"
+	"core/internal/testschema"
 	"core/migrations"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -286,7 +287,7 @@ func TestAggregateFieldMigrationProtectsLegacyValues(t *testing.T) {
 	if err := db.Exec("INSERT INTO welcome_msg (id,name) VALUES (1,'欢迎咨询')").Error; err != nil {
 		t.Fatal(err)
 	}
-	content, err := migrations.Files.ReadFile("0013_model_field_cleanup.sql")
+	content, err := testschema.Files.ReadFile("0013_model_field_cleanup.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +363,7 @@ func TestAggregateBackfillAndIndexes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	content, err := migrations.Files.ReadFile("0012_child_enterprise_backfill.sql")
+	content, err := testschema.Files.ReadFile("0012_child_enterprise_backfill.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +386,7 @@ func TestAggregateBackfillAndIndexes(t *testing.T) {
 	if err := db.AutoMigrate(&CrmCustomer{}, &CrmLead{}, &CrmOpportunity{}, &CrmFollowup{}, &CrmOrder{}, &CrmReceivables{}, &CrmQuote{}); err != nil {
 		t.Fatal(err)
 	}
-	indexes, err := migrations.ModelIndexStatements()
+	indexes, err := migrations.IndexStatements("explicit_model_indexes")
 	if err != nil {
 		t.Fatal(err)
 	}

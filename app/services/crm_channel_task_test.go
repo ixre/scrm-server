@@ -10,7 +10,7 @@ import (
 	"core/app/constants"
 	"core/app/models"
 	"core/common/app"
-	"core/migrations"
+	"core/internal/testschema"
 	"gorm.io/gorm"
 )
 
@@ -18,7 +18,7 @@ func channelWorkflowDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := regressionDB(t)
 	requireNoError(t, db.AutoMigrate(&models.CrmChannelTaskLog{}, &models.CrmChannelConfig{}))
-	sql, err := migrations.Files.ReadFile("0017_channel_task_workflow.sql")
+	sql, err := testschema.Files.ReadFile("0017_channel_task_workflow.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(sql)).Error)
 	return db
@@ -271,7 +271,7 @@ func TestChannelTaskMigrationAndPagination(t *testing.T) {
 	// Older completed tasks have no deadline or audit identity; migration must not invent history.
 	requireNoError(t, db.Model(&models.CrmChannelTask{}).Where("id = 10000").Updates(map[string]any{"due_at": nil, "status": "done"}).Error)
 	legacy := readChannelTask(t, db, "10000")
-	sql, err := migrations.Files.ReadFile("0017_channel_task_workflow.sql")
+	sql, err := testschema.Files.ReadFile("0017_channel_task_workflow.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(sql)).Error)
 	var n int64

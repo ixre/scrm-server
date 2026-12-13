@@ -2,7 +2,7 @@ package services
 
 import (
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"fmt"
 	"testing"
 	"time"
@@ -10,7 +10,7 @@ import (
 
 func TestCustomerHistoryCursor(t *testing.T) {
 	db := regressionDB(t)
-	sql, err := migrations.Files.ReadFile("0018_bounded_crm_reads.sql")
+	sql, err := testschema.Files.ReadFile("0018_bounded_crm_reads.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(sql)).Error)
 	requireNoError(t, db.Exec(string(sql)).Error)

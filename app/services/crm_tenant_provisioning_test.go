@@ -7,8 +7,8 @@ import (
 
 	"core/app/models"
 	"core/conf"
-	"core/internal/migrate"
-	"core/migrations"
+	"core/internal/testschema"
+	"gorm.io/gorm"
 )
 
 func TestWecomTenantProvisioningRegression(t *testing.T) {
@@ -17,7 +17,7 @@ func TestWecomTenantProvisioningRegression(t *testing.T) {
 	if err := db.AutoMigrate(&models.CrmChannelConfig{}, &models.Customer{}, &models.Staff{}, &models.Department{}, &models.GroupChat{}, &models.MassMsg{}, &models.Material{}, &models.ContactWay{}); err != nil {
 		t.Fatal(err)
 	}
-	content, err := migrations.Files.ReadFile("0004_add_tenant_id_to_entity_tables.sql")
+	content, err := testschema.Files.ReadFile("0004_add_tenant_id_to_entity_tables.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,23 +28,9 @@ func TestWecomTenantProvisioningRegression(t *testing.T) {
 			}
 		}
 	}
-	if err := db.Exec("CREATE TABLE schema_migrations(version varchar(255) PRIMARY KEY,applied_at timestamp DEFAULT now())").Error; err != nil {
-		t.Fatal(err)
-	}
-	files, err := migrations.Files.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range files {
-		if strings.HasSuffix(file.Name(), ".sql") && file.Name() != "0015_legacy_tenant_enforcement.sql" {
-			if err := db.Exec("INSERT INTO schema_migrations(version) VALUES(?)", file.Name()).Error; err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if err := migrate.Apply(db); err != nil {
-		t.Fatal(err)
-	}
+	strict, err := testschema.Files.ReadFile("0015_legacy_tenant_enforcement.sql")
+	requireNoError(t, err)
+	requireNoError(t, db.Transaction(func(tx *gorm.DB) error { return tx.Exec(string(strict)).Error }))
 	mustCreate(t, db, &models.Tenant{Model: models.Model{ID: "1"}, Code: "a", Status: 1})
 	mustCreate(t, db, &models.Tenant{Model: models.Model{ID: "2"}, Code: "b", Status: 1})
 	previousKey := conf.Settings.App.Key

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 )
 
 func TestPrivateAttachmentWorkflowRegression(t *testing.T) {
@@ -125,7 +125,7 @@ func TestPrivateAttachmentMigrationRegression(t *testing.T) {
 	if err := db.Exec("ALTER TABLE crm_order_attachment DROP COLUMN storage_key, DROP COLUMN sha256").Error; err != nil {
 		t.Fatal(err)
 	}
-	sql, err := migrations.Files.ReadFile("0010_private_contract_attachments.sql")
+	sql, err := testschema.Files.ReadFile("0010_private_contract_attachments.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,7 @@ package services
 
 import (
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +13,7 @@ import (
 func financeWorkbenchDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := receiptRequestDB(t)
-	ddl, err := migrations.Files.ReadFile("0023_finance_workbench_reads.sql")
+	ddl, err := testschema.Files.ReadFile("0023_finance_workbench_reads.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(ddl)).Error)
 	requireNoError(t, db.Exec(string(ddl)).Error)

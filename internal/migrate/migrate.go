@@ -6,9 +6,10 @@ package migrate
 
 import (
 	"fmt"
-	"sort"
+	"io/fs"
 	"strings"
 
+	"core/app/models"
 	"core/migrations"
 
 	"gorm.io/gorm"
@@ -16,41 +17,96 @@ import (
 
 const schemaMigrationsTable = "schema_migrations"
 
-// Apply 对 db 执行所有未应用的手工迁移。
-func Apply(db *gorm.DB) error {
-	if err := ensureTable(db); err != nil {
+const baseline = migrations.Baseline
+const migrationLock = "SELECT pg_advisory_xact_lock(7362726)"
+
+// ApplySchema runs the CLI migration path. Existing installations retain
+// their configured model sync. Fresh databases already have the final DDL.
+func ApplySchema(db *gorm.DB) error {
+	return apply(db, models.AutoMigrate)
+}
+
+// Apply applies SQL only, for callers that already manage their models.
+func Apply(db *gorm.DB) error { return apply(db, nil) }
+
+func apply(db *gorm.DB, syncModels func(*gorm.DB) error) error {
+	fresh, err := ensureBaseline(db)
+	if err != nil {
 		return err
 	}
-
+	if !fresh && syncModels != nil {
+		if err := syncModels(db); err != nil {
+			return err
+		}
+	}
 	applied, err := appliedVersions(db)
 	if err != nil {
 		return err
 	}
+	return applyPending(db, migrations.Files, applied)
+}
 
-	files, err := migrations.Files.ReadDir(".")
+// Keep empty-schema detection, DDL and the version record in one transaction.
+// Send the snapshot as one PostgreSQL batch to preserve PL/pgSQL bodies.
+func ensureBaseline(db *gorm.DB) (bool, error) {
+	fresh := false
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(migrationLock).Error; err != nil {
+			return err
+		}
+		if err := ensureTable(tx); err != nil {
+			return err
+		}
+		versions, err := appliedVersions(tx)
+		if err != nil {
+			return err
+		}
+		if versions[baseline] {
+			return nil
+		}
+		var hasTables bool
+		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM pg_class
+  WHERE relnamespace = current_schema()::regnamespace
+  AND relkind IN ('r','p','f') AND relname <> 'schema_migrations')`).Scan(&hasTables).Error; err != nil {
+			return err
+		}
+		if hasTables || len(versions) > 0 {
+			if !hasTables || !completedOldSchema(versions) {
+				return fmt.Errorf("unrecognized or incomplete schema: upgrade with the previous release through 0040 before adopting %s", baseline)
+			}
+			return tx.Exec("INSERT INTO schema_migrations(version) VALUES (?)", baseline).Error
+		}
+		sql, err := migrations.Files.ReadFile(baseline)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec(string(sql)).Error; err != nil {
+			return fmt.Errorf("migration %s: %w", baseline, err)
+		}
+		fresh = true
+		return tx.Exec("INSERT INTO schema_migrations(version) VALUES (?)", baseline).Error
+	})
+	if err == nil && fresh {
+		fmt.Printf("applied: %s\n", baseline)
+	}
+	return fresh, err
+}
+
+func applyPending(db *gorm.DB, files fs.FS, applied map[string]bool) error {
+	// embed.FS returns entries in filename order.
+	entries, err := fs.ReadDir(files, ".")
 	if err != nil {
-		return fmt.Errorf("read migrations: %w", err)
+		return err
 	}
-	var names []string
-	for _, f := range files {
-		if f.IsDir() || !strings.HasSuffix(f.Name(), ".sql") {
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".sql") || name == baseline || applied[name] {
 			continue
 		}
-		names = append(names, f.Name())
-	}
-	sort.Strings(names)
-
-	for _, name := range names {
-		if applied[name] {
-			continue
-		}
-		if err := applyFile(db, name); err != nil {
+		if err := runFile(db, files, name); err != nil {
 			return fmt.Errorf("migration %s failed: %w", name, err)
 		}
 		fmt.Printf("applied: %s\n", name)
-	}
-	if len(names) == 0 {
-		fmt.Println("no migrations found")
 	}
 	return nil
 }
@@ -73,8 +129,8 @@ func appliedVersions(db *gorm.DB) (map[string]bool, error) {
 	return set, nil
 }
 
-func applyFile(db *gorm.DB, name string) error {
-	content, err := migrations.Files.ReadFile(name)
+func runFile(db *gorm.DB, files fs.FS, name string) error {
+	content, err := fs.ReadFile(files, name)
 	if err != nil {
 		return err
 	}
@@ -87,7 +143,7 @@ func applyFile(db *gorm.DB, name string) error {
 
 	// Multiple deployment processes may read the same pending version list.
 	// Share the lock with manual migration scripts and recheck after acquiring it.
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(7362726)").Error; err != nil {
+	if err := tx.Exec(migrationLock).Error; err != nil {
 		return err
 	}
 	var count int64

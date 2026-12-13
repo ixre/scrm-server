@@ -5,7 +5,7 @@ import (
 	"core/app/models"
 	"core/common/identity"
 	"core/conf"
-	"core/migrations"
+	"core/internal/testschema"
 	"strings"
 	"testing"
 )
@@ -73,7 +73,7 @@ func TestAccountSessionVersionsRevokeOldTokens(t *testing.T) {
 	mustCreate(t, db, &models.Tenant{Model: models.Model{ID: "1"}, Code: "a", Status: 1})
 	mustCreate(t, db, &models.PlatformAdmin{Model: models.Model{ID: "900"}, Username: "operator", Status: 1})
 	requireNoError(t, db.AutoMigrate(&models.Staff{}))
-	content, err := migrations.Files.ReadFile("0033_account_session_versions.sql")
+	content, err := testschema.Files.ReadFile("0033_account_session_versions.sql")
 	requireNoError(t, err)
 	for _, stmt := range strings.Split(string(content), "-- migrate:statement") {
 		requireNoError(t, db.Exec(stmt).Error)

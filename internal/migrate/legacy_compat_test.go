@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -157,7 +157,7 @@ func TestLegacyMigrationPending(t *testing.T) {
 
 func markOtherVersionsApplied(t *testing.T, db *gorm.DB, pending ...string) {
 	t.Helper()
-	files, err := migrations.Files.ReadDir(".")
+	files, err := testschema.Files.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestLegacyMigrationAlreadyApplied(t *testing.T) {
 	db := legacyTestDB(t)
 	simulateStrictLegacySchema(t, db)
 	markOtherVersionsApplied(t, db, repairVersion)
-	if err := Apply(db); err != nil {
+	if err := applyHistorical(db); err != nil {
 		t.Fatal(err)
 	}
 	assertLegacyWrites(t, db)
@@ -209,7 +209,7 @@ func TestLegacyMigrationAlreadyApplied(t *testing.T) {
 	if err := db.AutoMigrate(&models.Department{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Apply(db); err != nil {
+	if err := applyHistorical(db); err != nil {
 		t.Fatal(err)
 	}
 	var count int64
@@ -247,7 +247,7 @@ func TestLegacyMigrationConcurrentRunners(t *testing.T) {
 	errors := make(chan error, 2)
 	for n := 0; n < 2; n++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); errors <- Apply(db) }()
+		go func() { defer wg.Done(); errors <- applyHistorical(db) }()
 	}
 	wg.Wait()
 	close(errors)
@@ -257,7 +257,7 @@ func TestLegacyMigrationConcurrentRunners(t *testing.T) {
 		}
 	}
 	assertLegacyContents(t, db)
-	if err := Apply(db); err != nil {
+	if err := applyHistorical(db); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -297,4 +297,16 @@ func TestLegacyDepartmentNullableTenantAndRollback(t *testing.T) {
 	if err := db.Table("department").Where("ext_corp_id='corp-c'").Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("batch did not roll back: %d %v", count, err)
 	}
+}
+
+func applyFile(db *gorm.DB, name string) error {
+	return runFile(db, testschema.Files, name)
+}
+
+func applyHistorical(db *gorm.DB) error {
+	versions, err := appliedVersions(db)
+	if err != nil {
+		return err
+	}
+	return applyPending(db, testschema.Files, versions)
 }
