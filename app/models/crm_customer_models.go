@@ -6,7 +6,19 @@ import (
 )
 
 // CrmCustomer 本地客户（CRM 客户 360 规范记录），带来源渠道维度。
+const (
+	PoolSea       = "sea"
+	PoolLegacy    = "legacy"
+	PoolPrivate   = "private"
+	PoolProtected = "protected"
+	PoolArchive   = "archive"
+)
+
 type CrmCustomer struct {
+	Profile      SalesProfile `gorm:"type:jsonb;serializer:json" json:"profile"`
+	Stage        int          `gorm:"not null;default:1" json:"stage"`
+	LastFollowAt *time.Time   `json:"last_follow_at"`
+	PoolKind     string       `gorm:"type:varchar(16);not null;default:legacy" json:"pool_kind"`
 	Model
 	Timestamp
 	TenantID string `gorm:"type:bigint;index;comment:归属租户ID" json:"tenant_id"`
@@ -112,6 +124,7 @@ type CrmContact struct {
 
 // CrmFollowup 跟进记录。
 type CrmFollowup struct {
+	StageAfter int `gorm:"not null;default:0" json:"stage_after"`
 	Model
 	Timestamp
 	TenantID       string     `gorm:"type:bigint;index;comment:归属租户ID" json:"tenant_id"`
@@ -164,6 +177,8 @@ type CrmQuickRemark struct {
 
 // CrmSignin 拜访签到。
 type CrmSignin struct {
+	StageAfter int    `gorm:"not null;default:0" json:"stage_after"`
+	VisitKind  string `json:"visit_kind"`
 	Model
 	Timestamp
 	TenantID   string                     `gorm:"type:bigint;index;comment:归属租户ID" json:"tenant_id"`
@@ -179,7 +194,17 @@ type CrmSignin struct {
 // ---- Phase 1 销售域深化模型 ----
 
 // CrmPoolRule 公海回收规则（租户级，单条）。
+type CrmPoolMember struct {
+	TenantID     string  `gorm:"primaryKey;type:bigint" json:"tenant_id"`
+	UserID       string  `gorm:"primaryKey;type:bigint" json:"user_id"`
+	Level        int     `json:"level"`
+	ParentID     *string `gorm:"type:bigint" json:"parent_id"`
+	PrivateLimit int     `json:"private_limit"`
+	ProtectLimit int     `json:"protect_limit"`
+	LockLimit    int     `json:"lock_limit"`
+}
 type CrmPoolRule struct {
+	StageDays []int `gorm:"type:jsonb;serializer:json" json:"stage_days"`
 	Model
 	Timestamp
 	TenantID          string `gorm:"type:bigint;uniqueIndex;comment:归属租户ID" json:"tenant_id"`

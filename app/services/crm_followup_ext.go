@@ -82,6 +82,8 @@ func (s CrmSigninService) Create(ctx context.Context, userID string, signin *mod
 	if math.IsNaN(signin.Latitude) || math.IsNaN(signin.Longitude) || math.IsInf(signin.Latitude, 0) || math.IsInf(signin.Longitude, 0) || signin.Latitude < -90 || signin.Latitude > 90 || signin.Longitude < -180 || signin.Longitude > 180 {
 		return errors.New("签到坐标无效")
 	}
+	signin.VisitKind = ""
+	signin.StageAfter = 0
 	signin.ID, signin.TenantID, signin.UserID = id_generator.StringID(), identity.TenantID(ctx), userID
 	return models.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := activeSalesCustomer(ctx, tx, signin.CustomerID); err != nil {
@@ -94,8 +96,10 @@ func (s CrmSigninService) Create(ctx context.Context, userID string, signin *mod
 // Delete 删除签到。
 func (s CrmSigninService) Delete(ctx context.Context, userID string, ids []string) (int64, error) {
 
-	res := models.MustFor(ctx).Where("user_id = ? AND id IN ?", userID, ids).
-		Delete(&models.CrmSignin{})
+	if userID == "" || userID != identity.UserID(ctx) {
+		return 0, ErrCustomerAccess
+	}
+	res := models.MustFor(ctx).Where("user_id = ? AND id IN ? AND COALESCE(visit_kind,'')=''", userID, ids).Delete(&models.CrmSignin{})
 	return res.RowsAffected, res.Error
 }
 
@@ -129,7 +133,7 @@ func (s CrmSigninService) ListByCustomer(ctx context.Context, customerID string)
 	}
 
 	var items []models.CrmSignin
-	err := models.MustFor(ctx).Where("customer_id = ?", customerID).
+	err := models.MustFor(ctx).Where("customer_id = ? AND (COALESCE(visit_kind,'')='' OR user_id=?)", customerID, identity.UserID(ctx)).
 		Order("created_at desc").Find(&items).Error
 	return items, err
 }

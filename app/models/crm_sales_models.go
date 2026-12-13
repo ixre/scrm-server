@@ -224,3 +224,10 @@ type CrmOrderProgress struct {
 	DoneAt   *time.Time `gorm:"comment:完成日期" json:"done_at"`
 	Remark   string     `gorm:"type:varchar(512);comment:备注" json:"remark"`
 }
+
+type CrmDealTarget struct {
+ TenantID string `gorm:"type:bigint;primaryKey" json:"tenant_id"`
+ UserID string `gorm:"type:bigint;primaryKey" json:"user_id"`
+ Month string `gorm:"type:varchar(7);primaryKey" json:"year_month"`
+ Target int `gorm:"not null" json:"target"`
+}

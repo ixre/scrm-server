@@ -33,7 +33,7 @@ func (s CrmPoolService) ListPool(ctx context.Context, keyword string, pager *app
 	db := models.MustFor(ctx).Where(availablePoolCustomers)
 	if keyword != "" {
 		like := "%" + keyword + "%"
-		db = db.Where("name LIKE ? OR mobile LIKE ? OR company LIKE ?", like, like, like)
+		db = db.Where("name LIKE ? OR company LIKE ? OR profile->>'shop_name' LIKE ? OR profile->>'brand_name' LIKE ? OR profile->>'boss_name' LIKE ?", like, like, like, like, like)
 	}
 	var total int64
 	if err := db.Model(&models.CrmCustomer{}).Count(&total).Error; err != nil {
@@ -41,6 +41,11 @@ func (s CrmPoolService) ListPool(ctx context.Context, keyword string, pager *app
 	}
 	var cs []models.CrmCustomer
 	err := db.Offset(pager.GetOffset()).Limit(pager.GetLimit()).Order("pool_at desc").Find(&cs).Error
+	if err == nil {
+		for i := range cs {
+			maskPoolContact(&cs[i])
+		}
+	}
 	return cs, total, err
 }
 
@@ -81,6 +86,9 @@ func (s CrmPoolService) Recycle(ctx context.Context, customerIDs []string) (int6
 			return ErrCustomerAccess
 		}
 		for _, c := range customers {
+			if c.PoolKind != models.PoolLegacy {
+				return errors.New("分池客户不可通过旧入口回收")
+			}
 			if c.InPool() {
 				return errors.New("客户已在公海，请刷新后重试")
 			}
@@ -131,13 +139,13 @@ func (s CrmPoolService) GetRule(ctx context.Context) (models.CrmPoolRule, error)
 
 	var r models.CrmPoolRule
 	err := models.MustFor(ctx).First(&r).Error
-	if err == nil {
-		return r, nil
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return r, err
 	}
-	if err == gorm.ErrRecordNotFound {
-		return models.CrmPoolRule{}, nil
+	if len(r.StageDays) != 7 {
+		r.StageDays = defaultStageDays()
 	}
-	return models.CrmPoolRule{}, err
+	return r, nil
 }
 
 // ---------- 公海操作记录 ----------

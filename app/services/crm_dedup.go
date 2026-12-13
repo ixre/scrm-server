@@ -71,6 +71,11 @@ func (s CrmDedupService) Merge(ctx context.Context, primaryID string, duplicateI
 			return ErrCustomerAccess
 		}
 
+		for _, c := range customers {
+			if c.PoolKind != models.PoolLegacy {
+				return errors.New("分池客户不能通过旧接口合并")
+			}
+		}
 		for _, rel := range customerMergeRelations {
 			if err := tx.Unscoped().Model(reflect.New(reflect.TypeOf(rel.Model).Elem()).Interface()).Where("tenant_id = ? AND "+rel.Column+" IN ?", tenantID, duplicateIDs).Update(rel.Column, primaryID).Error; err != nil {
 				return err

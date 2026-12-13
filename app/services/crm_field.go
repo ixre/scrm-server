@@ -105,27 +105,32 @@ func (s CrmFieldService) BatchSetValues(ctx context.Context, entityType, entityI
 		if err := fieldParentAccess(ctx, tx, entityType, entityID, true); err != nil {
 			return err
 		}
-		for key, value := range values {
-			key = strings.TrimSpace(key)
-			if key == "" {
-				return errors.New("字段标识不能为空")
-			}
-			var row models.CrmFieldValue
-			err := tx.Where("tenant_id=? AND entity_type=? AND entity_id=? AND field_key=?", identity.TenantID(ctx), entityType, entityID, key).First(&row).Error
-			if err == nil {
-				if err := tx.Model(&row).Update("value", value).Error; err != nil {
-					return err
-				}
-				continue
-			}
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			row = models.CrmFieldValue{Model: models.Model{ID: id_generator.StringID()}, TenantID: identity.TenantID(ctx), EntityType: entityType, EntityID: entityID, FieldKey: key, Value: value}
-			if err := tx.Create(&row).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return persistFieldValues(ctx, tx, entityType, entityID, values)
 	})
+}
+
+// persistFieldValues requires a newly created parent or an authorized, locked row.
+func persistFieldValues(ctx context.Context, tx *gorm.DB, entityType, entityID string, values map[string]string) error {
+	for key, value := range values {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			return errors.New("字段标识不能为空")
+		}
+		var row models.CrmFieldValue
+		err := tx.Where("tenant_id=? AND entity_type=? AND entity_id=? AND field_key=?", identity.TenantID(ctx), entityType, entityID, key).First(&row).Error
+		if err == nil {
+			if err := tx.Model(&row).Update("value", value).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		row = models.CrmFieldValue{Model: models.Model{ID: id_generator.StringID()}, TenantID: identity.TenantID(ctx), EntityType: entityType, EntityID: entityID, FieldKey: key, Value: value}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

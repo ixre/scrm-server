@@ -73,5 +73,6 @@ func (s CrmPoolService) Get(ctx context.Context, id string) (models.CrmCustomer,
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return customer, errors.New("客户已被领取、不在公海或无权查看，请刷新列表")
 	}
+	maskPoolContact(&customer)
 	return customer, err
 }

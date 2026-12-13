@@ -46,12 +46,16 @@ func customerAccessDB(ctx context.Context, db *gorm.DB, write bool) (*gorm.DB, e
 
 func customerAccessForActor(ctx context.Context, db *gorm.DB, user models.User, manager, write bool) *gorm.DB {
 	q := db.WithContext(ctx).Where("tenant_id = ?", user.TenantID)
+	// Team reads use ListTeamRecords, where the reporting chain is checked.
+	if manager && requirePoolAdmin(ctx, db) != nil {
+		q = q.Where("(pool_kind='legacy' OR owner_user_id=?)", user.ID)
+	}
 	if !manager {
 		if write {
 			q = q.Where("owner_user_id = ?", user.ID)
 		} else {
 			shared, _ := json.Marshal([]string{user.ID})
-			q = q.Where("(owner_user_id = ? OR shared_staff_ids @> ?::jsonb)", user.ID, string(shared))
+			q = q.Where("(owner_user_id = ? OR (pool_kind='legacy' AND shared_staff_ids @> ?::jsonb))", user.ID, string(shared))
 		}
 	}
 	return q
@@ -96,6 +100,11 @@ func updateCustomers(ctx context.Context, ids []string, changes map[string]any) 
 		}
 		if len(rows) != len(unique) {
 			return ErrCustomerAccess
+		}
+		for _, c := range rows {
+			if c.PoolKind != models.PoolLegacy {
+				return ErrCustomerAccess
+			}
 		}
 		res := tx.Model(&models.CrmCustomer{}).Where("tenant_id = ? AND id IN ?", identity.TenantID(ctx), ids).Updates(changes)
 		count = res.RowsAffected

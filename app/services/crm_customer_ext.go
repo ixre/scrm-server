@@ -242,6 +242,9 @@ func respondToReassign(ctx context.Context, ids []string, accept bool) (int64, e
 				if err == nil {
 					changes["owner_user_id"] = previous.ID
 				} else if errors.Is(err, gorm.ErrRecordNotFound) {
+					if customer.PoolKind != models.PoolLegacy {
+						return errors.New("原负责人不可用，请管理员交接")
+					}
 					changes = recycledCustomerChanges(customer, time.Now())
 					if err := poolLog(tx, user.TenantID, customer, "recycle", user, "", "接收被拒绝，原负责人不可用"); err != nil {
 						return err
