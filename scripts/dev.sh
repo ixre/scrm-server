@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 开发热更新启动脚本：core(:9001) 与 gateway(:9002) 以 -dev 参数运行，
-# 由编译进代码的 dev.WatchAndRun 托管，改代码自动重建重启，无需 air。
+# 由编译进代码的 hotreload.WatchAndRun 托管，改代码自动重建重启，无需 air。
 # 用法：scripts/dev.sh start | stop | status | logs
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CORE_DIR="$ROOT/scrm-server"
-GATEWAY_DIR="$ROOT/scrm-app/gateway"
+GATEWAY_DIR="$ROOT/gateway"
 CORE_BIN="$ROOT/.dev/core"
 GATEWAY_BIN="$ROOT/.dev/gateway"
 
@@ -74,8 +74,6 @@ stop() {
       rm -f "$f"
     fi
   done
-  # 清理监督者 spawn 的子进程
-  pkill -f 'tmp/dev-main' 2>/dev/null || true
 }
 
 status() {
