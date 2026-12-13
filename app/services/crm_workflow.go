@@ -83,7 +83,7 @@ func (s CrmPoolService) takePool(ctx context.Context, target string, ids []strin
 		}
 		if rule.ClaimLimit > 0 {
 			var count int64
-			if err = tx.Model(&models.CrmCustomer{}).Where("tenant_id = ? AND owner_user_id = ? AND pool_status = 0", tenant, target).Count(&count).Error; err != nil {
+			if err = tx.Model(&models.CrmCustomer{}).Where("tenant_id = ? AND owner_user_id = ? AND pool_status = 0 AND pool_kind='legacy'", tenant, target).Count(&count).Error; err != nil {
 				return err
 			}
 			if count+int64(len(ids)) > int64(rule.ClaimLimit) {
@@ -92,7 +92,7 @@ func (s CrmPoolService) takePool(ctx context.Context, target string, ids []strin
 		}
 		now := time.Now()
 		for _, c := range customers {
-			if !c.InPool() && !(!c.InPool() && c.OwnerUserID == "" && !c.IsReassigning()) {
+			if c.PoolKind != models.PoolLegacy || (!c.InPool() && (c.OwnerUserID != "" || c.IsReassigning())) {
 				return errors.New("所选客户已被领取，请刷新后重试")
 			}
 			if c.IsBlacklist {
@@ -120,4 +120,4 @@ func (s CrmPoolService) takePool(ctx context.Context, target string, ids []strin
 	return int64(len(ids)), nil
 }
 
-const availablePoolCustomers = "(pool_status = 1 OR (pool_status = 0 AND owner_user_id IS NULL AND reassign_status = 0))"
+const availablePoolCustomers = "((pool_kind IN ('legacy','sea') AND pool_status=1) OR (pool_kind='legacy' AND pool_status=0 AND owner_user_id IS NULL AND reassign_status=0))"

@@ -14,7 +14,7 @@ import (
 )
 
 const poolRecycleBatchSize = 200
-const recyclableCustomers = "pool_status = 0 AND owner_user_id IS NOT NULL AND is_locked = false AND reassign_status = 0"
+const recyclableCustomers = "pool_kind = 'legacy' AND pool_status = 0 AND owner_user_id IS NOT NULL AND is_locked = false AND reassign_status = 0"
 
 // recycleEligible applies tenant-scoped existence checks; ids restrict the locked-batch recheck.
 func recycleEligible(tx *gorm.DB, tenant string, ids []string, rule models.CrmPoolRule, now time.Time) *gorm.DB {
@@ -53,12 +53,16 @@ func (s CrmPoolService) AutoRecycle(ctx context.Context) (int64, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	count, err := recycleProtected(ctx, tenant)
+	if err != nil {
+		return count, err
+	}
 	var upper string
 	if err := models.DB.WithContext(ctx).Model(&models.CrmCustomer{}).Select("COALESCE(MAX(id),0)::text").Where("tenant_id = ?", tenant).Where(recyclableCustomers).Scan(&upper).Error; err != nil {
-		return 0, err
+		return count, err
 	}
 	cursor := "0"
-	var count int64
+
 	for {
 		var ids []string
 		var changed int64

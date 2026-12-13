@@ -243,3 +243,28 @@ func TestPoolRecycleNoDealAndTenantLifecycle(t *testing.T) {
 		t.Fatalf("incorrect no-deal or tenant isolation: %v", ids)
 	}
 }
+
+func TestPoolClassificationIsolation(t *testing.T) {
+	db := regressionDB(t)
+	seedRecycleBatch(t, db, 4)
+
+	for i, k := range []string{"private", "archive", "protected"} {
+		requireNoError(t, db.Exec("UPDATE crm_customer SET pool_kind=? WHERE id=?", k, 1000+i).Error)
+	}
+	ctx := testIdentity("1", "12")
+	n, err := NewCrmPool().AutoRecycle(ctx)
+	requireNoError(t, err)
+	if n != 1 {
+		t.Fatalf("expected one legacy recycle, got %d", n)
+	}
+	if _, err := NewCrmPool().Recycle(ctx, []string{"1000"}); err == nil {
+		t.Fatal("private recycled")
+	}
+	requireNoError(t, db.Exec("UPDATE crm_customer SET owner_user_id=NULL WHERE id=1000").Error)
+	if _, err := NewCrmPool().Get(ctx, "1000"); err == nil {
+		t.Fatal("orphan visible")
+	}
+	if _, err := NewCrmPool().Claim(ctx, "12", []string{"1000"}); err == nil {
+		t.Fatal("orphan claimed")
+	}
+}

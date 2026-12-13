@@ -1115,7 +1115,7 @@ func (s UserService) Update(ctx context.Context, userID string, req UserUpdateRe
 			return err
 		}
 		var target models.User
-		if err := tx.Where("tenant_id=? AND id=?", tenant.ID, userID).First(&target).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND id=?", tenant.ID, userID).First(&target).Error; err != nil {
 			return err
 		}
 		var role models.CrmRole
@@ -1125,6 +1125,15 @@ func (s UserService) Update(ctx context.Context, userID string, req UserUpdateRe
 			}
 		}
 		disabling := req.Status != nil && *req.Status != 1
+		if disabling {
+			var n int64
+			if err := tx.Model(&models.CrmCustomer{}).Where("tenant_id=? AND owner_user_id=? AND pool_kind IN ('private','protected','archive')", tenant.ID, userID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				return errors.New("请先交接分池客户再停用账号")
+			}
+		}
 		changingRole := req.RoleID != "" && req.RoleID != target.RoleID
 		if target.Status == 1 && (disabling || changingRole && !HasCRMPermission(role.Perms, "crm:*:full")) {
 			var currentRole models.CrmRole
@@ -1531,6 +1540,10 @@ func NewCrmCustomer() *CrmCustomerService { return &CrmCustomerService{} }
 func (s CrmCustomerService) Create(ctx context.Context, userID string, req models.CrmCustomer) (models.CrmCustomer, error) {
 	tenantID := identity.TenantID(ctx)
 
+	req.Stage = 1
+	req.Profile = models.SalesProfile{}
+	req.LastFollowAt = nil
+	req.PoolKind = models.PoolLegacy
 	req.ID = id_generator.StringID()
 	req.TenantID = tenantID
 	if strings.TrimSpace(req.Name) == "" && strings.TrimSpace(req.Mobile) == "" {
@@ -1603,6 +1616,9 @@ func (s CrmCustomerService) updateCustomer(ctx context.Context, tx *gorm.DB, id 
 	var existing models.CrmCustomer
 	if err = db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&existing).Error; err != nil {
 		return req, ErrCustomerAccess
+	}
+	if existing.PoolKind != models.PoolLegacy {
+		return req, errors.New("请使用分池客户编辑接口")
 	}
 	if (req.ExtCustomerID != "" && req.ExtCustomerID != existing.ExtCustomerID) || (req.ExtCorpID != "" && req.ExtCorpID != existing.ExtCorpID) {
 		return req, errors.New("外部渠道身份不能通过客户编辑修改")
@@ -1759,6 +1775,9 @@ func (s CrmCustomerService) Delete(ctx context.Context, ids []string) (int64, er
 			return ErrCustomerAccess
 		}
 		for _, row := range rows {
+			if row.PoolKind != models.PoolLegacy {
+				return ErrCustomerAccess
+			}
 			if err := guardEntityReferences(tx, row.TenantID, "customer", row.ID, false); err != nil {
 				return err
 			}
@@ -1882,7 +1901,9 @@ func (s CrmCustomerService) Query(ctx context.Context, keyword string, ownerUser
 
 // Export 导出客户列表为 Excel（最多 10000 行）。
 func (s CrmCustomerService) Export(ctx context.Context, ownerUserID string) (*bytes.Buffer, string, error) {
-
+	if err := requirePoolAdmin(ctx, models.DB); err != nil {
+		return nil, "", err
+	}
 	db, err := customerAccessDB(ctx, models.DB, false)
 	if err != nil {
 		return nil, "", err
@@ -2433,6 +2454,7 @@ func (s CrmFollowupService) Create(ctx context.Context, userID string, req model
 	req.ID = id_generator.StringID()
 	req.TenantID = identity.TenantID(ctx)
 	req.UserID = identity.UserID(ctx)
+	req.StageAfter = 0
 	if req.UserID == "" || req.UserID != userID {
 		return req, ErrCustomerAccess
 	}
@@ -2535,6 +2557,14 @@ func (s CrmFollowupService) Create(ctx context.Context, userID string, req model
 					return errors.New("联系人不属于当前客户")
 				}
 			}
+			if customer.PoolKind == models.PoolArchive {
+				return ErrCustomerAccess
+			}
+			if customer.PoolKind != models.PoolLegacy {
+				if err = tx.Model(&customer).Update("last_follow_at", time.Now()).Error; err != nil {
+					return err
+				}
+			}
 			// A new follow-up supersedes the previous reminder, including clearing a completed reminder.
 			if req.LeadID == "" {
 				if err = tx.Model(&customer).Update("next_followup_at", req.NextFollowupAt).Error; err != nil {
@@ -2582,7 +2612,7 @@ func (s CrmFollowupService) Delete(ctx context.Context, ids []string) (int64, er
 			convertedLeads[lead.ID] = lead.ConvertCustomerID
 		}
 		for _, row := range rows {
-			if !manager && row.UserID != actor.ID {
+			if row.StageAfter != 0 || (!manager && row.UserID != actor.ID) {
 				return ErrCustomerAccess
 			}
 			if row.CustomerID != "" {

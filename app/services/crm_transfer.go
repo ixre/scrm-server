@@ -46,6 +46,9 @@ func (s CrmTransferService) Transfer(ctx context.Context, operatorUserID string,
 			return ErrCustomerAccess
 		}
 		for _, c := range customers {
+			if c.PoolKind != models.PoolLegacy {
+				return errors.New("请使用分池交接")
+			}
 			if c.InPool() {
 				return errors.New("公海客户请使用分配操作")
 			}

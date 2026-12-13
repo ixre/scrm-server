@@ -182,7 +182,7 @@ func migratedModels() []any {
 		&WecomEventReceipt{},
 		&CrmWecomEventLog{},
 		// Phase 1 销售域深化
-		&CrmPoolRule{},
+		&CrmPoolRule{}, &CrmPoolMember{}, &CrmDealTarget{}, &CrmVisitComment{}, &CrmVisitPhoto{}, &CrmVisitReceipt{},
 		&CrmPoolLog{},
 		&CrmSalesRule{},
 		&CrmQuota{},

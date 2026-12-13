@@ -107,7 +107,7 @@ func allocateNewCustomer(ctx context.Context, tx *gorm.DB, c *models.CrmCustomer
 		}
 		if poolRule.ClaimLimit > 0 {
 			var count int64
-			held := tx.Model(&models.CrmCustomer{}).Select("id").Where("tenant_id = ? AND owner_user_id = ? AND pool_status = 0", c.TenantID, target).Limit(poolRule.ClaimLimit)
+			held := tx.Model(&models.CrmCustomer{}).Select("id").Where("tenant_id = ? AND owner_user_id = ? AND pool_status = 0 AND pool_kind='legacy'", c.TenantID, target).Limit(poolRule.ClaimLimit)
 			if err := tx.Table("(?) held", held).Count(&count).Error; err != nil {
 				return err
 			}
