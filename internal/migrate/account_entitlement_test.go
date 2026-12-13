@@ -23,7 +23,7 @@ func TestAccountAndEntitlementMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, file := range []string{"0031_plan_entitlement_quotas.sql", "0032_crm_permission_points.sql", "0033_account_session_versions.sql", "0034_platform_permission_points.sql"} {
+	for _, file := range []string{"0031_plan_entitlement_quotas.sql", "0032_crm_permission_points.sql", "0033_account_session_versions.sql", "0034_platform_permission_points.sql", "0041_standalone_quota.sql"} {
 		if err := applyFile(db, file); err != nil {
 			t.Fatalf("migration %s: %v", file, err)
 		}
@@ -63,6 +63,21 @@ func TestAccountAndEntitlementMigrations(t *testing.T) {
 		t.Fatal("quota migration inactive")
 	}
 	if err := db.Exec(`UPDATE "user" SET password='changed' WHERE id=1`).Error; err != nil {
+		t.Fatal(err)
+	}
+	tx := db.Begin()
+
+	for _, stmt := range []string{
+		"SET LOCAL scrm.standalone_tenant_hex = '74656e616e74'",
+		"UPDATE tenant SET plan='missing',expire_at=now(),max_users=1,max_customers=1 WHERE id=1",
+		`INSERT INTO "user"(id,tenant_id,username,status) VALUES(3,1,'extra',1)`,
+		"INSERT INTO crm_customer(id,tenant_id) VALUES(1,1),(2,1)",
+	} {
+		if err := tx.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Rollback().Error; err != nil {
 		t.Fatal(err)
 	}
 	var version int64

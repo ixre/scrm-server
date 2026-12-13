@@ -398,6 +398,10 @@ func initDB(c conf.DBConfig) (db *gorm.DB) {
 	}
 	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s TimeZone=%s",
 		c.Host, c.Port, c.User, c.Password, c.Name, sslmode, tz)
+	// Bind every pooled connection to the configured tenant. Hex keeps the code out of DSN syntax.
+	if conf.Standalone() {
+		dsn += fmt.Sprintf(" scrm.standalone_tenant_hex=%x", conf.StandaloneTenantCode())
+	}
 	db, err = gorm.Open(
 		postgres.Open(dsn),
 		&gorm.Config{

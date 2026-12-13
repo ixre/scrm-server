@@ -7,7 +7,6 @@ import (
 	"errors"
 	"regexp"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"core/app/models"
@@ -27,10 +26,6 @@ func newPublicCode() (string, error) {
 
 func validatePublicTenant(tx *gorm.DB, tenantID string, modules ...string) error {
 	if err := models.RequirePlanModules(tx, tenantID, modules...); err != nil {
-		return errors.New("当前页面暂不可用，请联系商家")
-	}
-	var tenant models.Tenant
-	if err := tx.Where("id = ? AND status = 1", tenantID).First(&tenant).Error; err != nil || tenant.ExpireAt != nil && !tenant.ExpireAt.After(time.Now()) {
 		return errors.New("当前页面暂不可用，请联系商家")
 	}
 	return nil

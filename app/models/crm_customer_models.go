@@ -195,16 +195,20 @@ type CrmSignin struct {
 
 // CrmPoolRule 公海回收规则（租户级，单条）。
 type CrmPoolMember struct {
-	TenantID     string  `gorm:"primaryKey;type:bigint" json:"tenant_id"`
-	UserID       string  `gorm:"primaryKey;type:bigint" json:"user_id"`
-	Level        int     `json:"level"`
-	ParentID     *string `gorm:"type:bigint" json:"parent_id"`
-	PrivateLimit int     `json:"private_limit"`
-	ProtectLimit int     `json:"protect_limit"`
-	LockLimit    int     `json:"lock_limit"`
+	City               string  `gorm:"type:varchar(64)" json:"city"`
+	Region             string  `gorm:"type:varchar(64)" json:"region"`
+	ClaimCooldownHours *int    `json:"claim_cooldown_hours"`
+	TenantID           string  `gorm:"primaryKey;type:bigint" json:"tenant_id"`
+	UserID             string  `gorm:"primaryKey;type:bigint" json:"user_id"`
+	Level              int     `json:"level"`
+	ParentID           *string `gorm:"type:bigint" json:"parent_id"`
+	PrivateLimit       int     `json:"private_limit"`
+	ProtectLimit       int     `json:"protect_limit"`
+	LockLimit          int     `json:"lock_limit"`
 }
 type CrmPoolRule struct {
-	StageDays []int `gorm:"type:jsonb;serializer:json" json:"stage_days"`
+	CooldownHours []*int `gorm:"type:jsonb;serializer:json" json:"cooldown_hours"`
+	StageDays     []int  `gorm:"type:jsonb;serializer:json" json:"stage_days"`
 	Model
 	Timestamp
 	TenantID          string `gorm:"type:bigint;uniqueIndex;comment:归属租户ID" json:"tenant_id"`

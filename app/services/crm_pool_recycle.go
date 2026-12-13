@@ -137,8 +137,7 @@ func (s CrmPoolService) AutoRecycleAll() {
 	cursor := "0"
 	for {
 		var tenants []models.Tenant
-		now := time.Now()
-		if err := models.DB.Where("id > ? AND status = 1 AND (expire_at IS NULL OR expire_at > ?)", cursor, now).Order("id").Limit(100).Find(&tenants).Error; err != nil {
+		if err := models.DB.Scopes(models.ActiveTenants).Where("id > ?", cursor).Order("id").Limit(100).Find(&tenants).Error; err != nil {
 			log.Sugar.Errorw("pool auto recycle: list tenants failed", "err", err)
 			return
 		}

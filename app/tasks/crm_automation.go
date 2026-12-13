@@ -291,7 +291,7 @@ func (CrmAutomation) GenerateReminders() {
 	lastID := "0"
 	for {
 		var tenants []models.Tenant
-		if err := models.DB.WithContext(ctx).Select("id").Where("id > ? AND status = 1 AND (expire_at IS NULL OR expire_at > ?)", lastID, time.Now()).Order("id").Limit(100).Find(&tenants).Error; err != nil {
+		if err := models.DB.WithContext(ctx).Select("id").Scopes(models.ActiveTenants).Where("id > ?", lastID).Order("id").Limit(100).Find(&tenants).Error; err != nil {
 			log.Sugar.Errorw("reminder tenant scan failed", "err", err)
 			return
 		}

@@ -25,6 +25,7 @@ func mobileWrite[T any](f func(context.Context, T) error) Adapter {
 
 func init() {
 	Reg.Register("crm_pool", "Move", mobileWrite(services.MovePool))
+	Reg.Register("crm_pool", "SetCooldown", mobileWrite(services.SetCooldown))
 	Reg.Register("crm_pool", "SetMember", mobileWrite(services.SetPoolMember))
 	Reg.Register("crm_pool", "SetStageDays", mobileWrite(services.SetStageDays))
 	Reg.Register("crm_pool", "ListDue", mobileAction(func(ctx context.Context, _ struct{}) (any, error) { return services.PoolReminders(ctx) }))

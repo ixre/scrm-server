@@ -35,44 +35,54 @@ func poolMember(tx *gorm.DB, tenant, user string) (models.CrmPoolMember, error) 
 }
 
 func SetPoolMember(ctx context.Context, m models.CrmPoolMember) error {
+	return models.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return savePoolMember(ctx, tx, m, false) })
+}
+
+func savePoolMember(ctx context.Context, tx *gorm.DB, m models.CrmPoolMember, profile bool) error {
 	if m.Level < 1 || m.Level > 5 || m.PrivateLimit < 0 || m.ProtectLimit < 0 || m.LockLimit < 0 {
 		return errors.New("层级或配额无效")
 	}
 	m.TenantID = identity.TenantID(ctx)
-	return models.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := requirePoolAdmin(ctx, tx); err != nil {
+
+	if err := requirePoolAdmin(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "pool-team:"+m.TenantID).Error; err != nil {
+		return err
+	}
+	if _, err := lockTenantUser(ctx, tx, m.UserID); err != nil {
+		return err
+	}
+	if m.ParentID != nil {
+		if *m.ParentID == m.UserID {
+			return ErrCustomerAccess
+		}
+		if _, err := lockTenantUser(ctx, tx, *m.ParentID); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "pool-team:"+m.TenantID).Error; err != nil {
+		parent, err := poolMember(tx, m.TenantID, *m.ParentID)
+		if err != nil {
 			return err
 		}
-		if _, err := lockTenantUser(ctx, tx, m.UserID); err != nil {
-			return err
+		if parent.Level <= m.Level {
+			return errors.New("上级层级无效")
 		}
-		if m.ParentID != nil {
-			if *m.ParentID == m.UserID {
-				return ErrCustomerAccess
-			}
-			if _, err := lockTenantUser(ctx, tx, *m.ParentID); err != nil {
-				return err
-			}
-			parent, err := poolMember(tx, m.TenantID, *m.ParentID)
-			if err != nil {
-				return err
-			}
-			if parent.Level <= m.Level {
-				return errors.New("上级层级无效")
-			}
-		}
-		var n int64
-		if err := tx.Model(&models.CrmPoolMember{}).Where("tenant_id=? AND parent_id=? AND level>=?", m.TenantID, m.UserID, m.Level).Count(&n).Error; err != nil {
-			return err
-		}
-		if n > 0 {
-			return errors.New("请先调整下属层级")
-		}
-		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&m).Error
-	})
+	}
+	var n int64
+	if err := tx.Model(&models.CrmPoolMember{}).Where("tenant_id=? AND parent_id=? AND level>=?", m.TenantID, m.UserID, m.Level).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return errors.New("请先调整下属层级")
+	}
+	cols := []string{"parent_id", "level"}
+	if profile {
+		cols = append(cols, "city", "region", "claim_cooldown_hours")
+	} else {
+		cols = append(cols, "private_limit", "protect_limit", "lock_limit")
+		m.City, m.Region, m.ClaimCooldownHours = "", "", nil
+	}
+	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "user_id"}}, DoUpdates: clause.AssignmentColumns(cols)}).Create(&m).Error
 }
 
 // The caller holds the destination user lock. Check the post-write totals before commit.
@@ -93,110 +103,122 @@ func checkCapacity(tx *gorm.DB, tenant, user string) error {
 }
 
 func MovePool(ctx context.Context, r PoolMove) error {
+	return models.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return movePoolTx(ctx, tx, r) })
+}
+
+func movePoolTx(ctx context.Context, tx *gorm.DB, r PoolMove) error {
 	ids, err := workflowIDs(r.IDs)
 	if err != nil && r.Action != "handover" {
 		return err
 	}
-	return models.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, _, err := customerActor(ctx, tx)
+
+	a, _, err := customerActor(ctx, tx)
+	if err != nil {
+		return err
+	}
+	target := a.ID
+	if r.Action == "transfer" || r.Action == "handover" {
+		if requirePoolAdmin(ctx, tx) != nil {
+			return ErrCustomerAccess
+		}
+		target = r.Target
+	}
+	if _, err = lockTenantUser(ctx, tx, target); err != nil {
+		return err
+	}
+	if r.Action == "handover" {
+		if r.From == target || r.From == "" {
+			return ErrCustomerAccess
+		}
+		if err = tx.Model(&models.CrmCustomer{}).Where("tenant_id=? AND owner_user_id=? AND pool_kind IN ('private','protected','archive')", a.TenantID, r.From).Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+	}
+	var cs []models.CrmCustomer
+	if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND id IN ?", a.TenantID, ids).Order("id").Find(&cs).Error; err != nil {
+		return err
+	}
+	if len(cs) != len(ids) {
+		return ErrCustomerAccess
+	}
+	var delay time.Duration
+	var rule models.CrmPoolRule
+	if r.Action == "claim" {
+		m, err := poolMember(tx, a.TenantID, target)
 		if err != nil {
 			return err
 		}
-		target := a.ID
-		if r.Action == "transfer" || r.Action == "handover" {
-			if requirePoolAdmin(ctx, tx) != nil {
-				return ErrCustomerAccess
-			}
-			target = r.Target
-		}
-		if _, err = lockTenantUser(ctx, tx, target); err != nil {
+		if err := tx.Where("tenant_id=?", a.TenantID).First(&rule).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if r.Action == "handover" {
-			if r.From == target || r.From == "" {
-				return ErrCustomerAccess
-			}
-			if err = tx.Model(&models.CrmCustomer{}).Where("tenant_id=? AND owner_user_id=? AND pool_kind IN ('private','protected','archive')", a.TenantID, r.From).Pluck("id", &ids).Error; err != nil {
-				return err
-			}
-			if len(ids) == 0 {
-				return nil
-			}
-		}
-		var cs []models.CrmCustomer
-		if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND id IN ?", a.TenantID, ids).Order("id").Find(&cs).Error; err != nil {
-			return err
-		}
-		if len(cs) != len(ids) {
+		delay = claimDelay(rule, m)
+	}
+	now := time.Now()
+	for _, c := range cs {
+		if c.IsReassigning() || (r.Action == "handover" && c.OwnerUserID != r.From) {
 			return ErrCustomerAccess
 		}
-		var rule models.CrmPoolRule
-		if r.Action == "claim" {
-			if err := tx.Where("tenant_id=?", a.TenantID).First(&rule).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
+		if r.Action != "claim" && (c.InPool() || c.PoolKind == models.PoolLegacy || (r.Action != "transfer" && r.Action != "handover" && c.OwnerUserID != a.ID)) {
+			return ErrCustomerAccess
 		}
-		now := time.Now()
-		for _, c := range cs {
-			if c.IsReassigning() || (r.Action == "handover" && c.OwnerUserID != r.From) {
+		patch := map[string]any{}
+		switch r.Action {
+		case "claim":
+			if delay > 0 && c.PoolAt != nil && c.PoolAt.Add(delay).After(now) {
+				return errors.New("客户仍处于公海领取冷却期")
+			}
+			if c.PoolKind == models.PoolLegacy && rule.ClaimCooldownDays > 0 && c.PrevOwnerUserID == target && c.PoolAt != nil && c.PoolAt.AddDate(0, 0, rule.ClaimCooldownDays).After(now) {
+				return errors.New("客户仍处于前负责人领取冷却期")
+			}
+			if !c.InPool() || (c.PoolKind != models.PoolLegacy && c.PoolKind != models.PoolSea) || c.IsBlacklist || c.IsLocked || (r.Kind != models.PoolPrivate && r.Kind != models.PoolProtected) {
 				return ErrCustomerAccess
 			}
-			if r.Action != "claim" && (c.InPool() || c.PoolKind == models.PoolLegacy || (r.Action != "transfer" && r.Action != "handover" && c.OwnerUserID != a.ID)) {
+			patch = map[string]any{"pool_kind": r.Kind, "shared_staff_ids": constants.StringArrayField{}, "pool_status": 0, "pool_at": nil, "claimed_at": now, "last_follow_at": now, "owner_user_id": target}
+		case "archive":
+			if c.PoolKind != models.PoolProtected || c.Stage != 7 {
 				return ErrCustomerAccess
 			}
-			patch := map[string]any{}
-			switch r.Action {
-			case "claim":
-				if rule.ClaimCooldownDays > 0 && c.PrevOwnerUserID == target && c.PoolAt != nil && c.PoolAt.AddDate(0, 0, rule.ClaimCooldownDays).After(now) {
-					return errors.New("客户仍处于前负责人领取冷却期")
-				}
-				if !c.InPool() || (c.PoolKind != models.PoolLegacy && c.PoolKind != models.PoolSea) || c.IsBlacklist || c.IsLocked || (r.Kind != models.PoolPrivate && r.Kind != models.PoolProtected) {
-					return ErrCustomerAccess
-				}
-				patch = map[string]any{"pool_kind": r.Kind, "shared_staff_ids": constants.StringArrayField{}, "pool_status": 0, "pool_at": nil, "claimed_at": now, "last_follow_at": now, "owner_user_id": target}
-			case "archive":
-				if c.PoolKind != models.PoolProtected || c.Stage != 7 {
-					return ErrCustomerAccess
-				}
-				patch = map[string]any{"pool_kind": models.PoolArchive, "is_locked": false, "lock_at": nil, "lock_reason": ""}
-			case "reactivate":
-				if c.PoolKind != models.PoolArchive {
-					return ErrCustomerAccess
-				}
-				patch = map[string]any{"pool_kind": models.PoolProtected, "last_follow_at": now}
-			case "lock", "unlock":
-				if c.PoolKind != models.PoolProtected {
-					return ErrCustomerAccess
-				}
-				patch = map[string]any{"is_locked": r.Action == "lock", "lock_at": nil, "lock_reason": ""}
-				if r.Action == "lock" {
-					patch["lock_at"] = now
-				}
-			case "stage":
-				if c.PoolKind == models.PoolArchive || r.Stage < 1 || r.Stage > 7 {
-					return errors.New("阶段无效")
-				}
-				patch["stage"] = r.Stage
-			case "transfer", "handover":
-				if err := createCRM(tx, &models.CrmTransferLog{Model: models.Model{ID: id_generator.StringID()}, TenantID: a.TenantID, CustomerID: c.ID, FromUserID: c.OwnerUserID, ToUserID: target, OperatorUserID: a.ID, Reason: "分池客户交接"}); err != nil {
-					return err
-				}
-				patch["owner_user_id"] = target
-			default:
-				return errors.New("无效客户池操作")
+			patch = map[string]any{"pool_kind": models.PoolArchive, "is_locked": false, "lock_at": nil, "lock_reason": ""}
+		case "reactivate":
+			if c.PoolKind != models.PoolArchive {
+				return ErrCustomerAccess
 			}
-			if err = tx.Model(&c).Updates(patch).Error; err != nil {
+			patch = map[string]any{"pool_kind": models.PoolProtected, "last_follow_at": now}
+		case "lock", "unlock":
+			if c.PoolKind != models.PoolProtected {
+				return ErrCustomerAccess
+			}
+			patch = map[string]any{"is_locked": r.Action == "lock", "lock_at": nil, "lock_reason": ""}
+			if r.Action == "lock" {
+				patch["lock_at"] = now
+			}
+		case "stage":
+			if c.PoolKind == models.PoolArchive || r.Stage < 1 || r.Stage > 7 {
+				return errors.New("阶段无效")
+			}
+			patch["stage"] = r.Stage
+		case "transfer", "handover":
+			if err := createCRM(tx, &models.CrmTransferLog{Model: models.Model{ID: id_generator.StringID()}, TenantID: a.TenantID, CustomerID: c.ID, FromUserID: c.OwnerUserID, ToUserID: target, OperatorUserID: a.ID, Reason: "分池客户交接"}); err != nil {
 				return err
 			}
-			if err = poolLog(tx, a.TenantID, c, r.Action, a, target, "客户池流转"); err != nil {
-				return err
-			}
+			patch["owner_user_id"] = target
+		default:
+			return errors.New("无效客户池操作")
 		}
-		if r.Action == "archive" || r.Action == "unlock" {
-			return nil
+		if err = tx.Model(&c).Updates(patch).Error; err != nil {
+			return err
 		}
-		return checkCapacity(tx, a.TenantID, target)
-	})
+		if err = poolLog(tx, a.TenantID, c, r.Action, a, target, "客户池流转"); err != nil {
+			return err
+		}
+	}
+	if r.Action == "archive" || r.Action == "unlock" {
+		return nil
+	}
+	return checkCapacity(tx, a.TenantID, target)
 }
 
 type StageSettings struct {

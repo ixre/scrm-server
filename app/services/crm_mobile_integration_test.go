@@ -9,7 +9,7 @@ import (
 
 func TestMobileUpgrade(t *testing.T) {
 	db := regressionDB(t)
-	for _, name := range []string{"0035_customer_pool_kind", "0036_pool_stage", "0037_customer_profile", "0038_customer_visit", "0039_visit_discussion", "0040_deal_target"} {
+	for _, name := range []string{"0035_customer_pool_kind", "0036_pool_stage", "0037_customer_profile", "0038_customer_visit", "0039_visit_discussion", "0040_deal_target", "0042_mobile_staff"} {
 		sql, err := migrations.Files.ReadFile(name + ".sql")
 		requireNoError(t, err)
 		for i := 0; i < 2; i++ {
