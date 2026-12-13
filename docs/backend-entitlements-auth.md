@@ -48,7 +48,7 @@ JWT 使用固定 24 小时有效期，取消自动滑动续期。登录校验采
 
 新建和重置密码要求 10–64 字节、同时包含字母和数字；随机初始密码遵循同样规则。已有密码不会被自动更改。用户自助改密必须验证本人旧密码，且不能覆盖并发更新后的密码。
 
-不再自动创建固定弱密码账号。DEV/TEST 环境只有显式设置符合要求的 `CRM_BOOTSTRAP_ADMIN_PASSWORD` 或 `CRM_DEMO_ADMIN_PASSWORD` 时，才分别创建 `master` 平台账号或 `demo/admin` 演示账号。其他环境不创建这些开发账号。
+SaaS 在 PROD、DEV、TEST 下仅当平台管理员表为空（含软删除记录）且显式设置有效的 `CRM_BOOTSTRAP_ADMIN_PASSWORD` 时创建 `master`，已有账号不会被重置。独立版跳过平台账号初始化。演示账号 `demo/admin` 仍仅在 DEV/TEST 下通过 `CRM_DEMO_ADMIN_PASSWORD` 初始化。
 
 开发强制登录还需显式设置 `CRM_ENABLE_FORCE_LOGIN=true`，生产环境始终禁止。企微登录返回地址限制为本站路径，拒绝外站、协议相对地址和混淆斜杠。
 

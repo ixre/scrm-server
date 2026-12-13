@@ -580,25 +580,37 @@ func (s PlatformAuthService) Login(username, password string) (PlatformLoginResu
 	}, nil
 }
 
-// SeedPlatformAdmin creates a development account only with an explicit strong bootstrap password.
-func SeedPlatformAdmin() {
-	if conf.Settings.App.Env != "DEV" && conf.Settings.App.Env != "TEST" {
-		return
+// SeedPlatformAdmin 仅在 SaaS 首次配置强密码且平台管理员表为空时创建 master。
+func SeedPlatformAdmin() error {
+	edition := os.Getenv("SCRM_EDITION")
+	if edition != "" && edition != "saas" {
+		return nil
 	}
-	bootstrapPassword := os.Getenv("CRM_BOOTSTRAP_ADMIN_PASSWORD")
-	if validatePassword(bootstrapPassword) != nil {
-		return
+	switch conf.Settings.App.Env {
+	case "DEV", "TEST", "PROD":
+	default:
+		return nil
 	}
-	var cnt int64
-	models.DB.Model(&models.PlatformAdmin{}).Where("username = ?", "master").Count(&cnt)
-	if cnt > 0 {
-		return
+	password := os.Getenv("CRM_BOOTSTRAP_ADMIN_PASSWORD")
+	if password == "" {
+		return nil
 	}
-	h, err := hashPassword(bootstrapPassword)
+	var count int64
+	// 停用、改名或软删除管理员后，不得在下次启动时重新授予平台权限。
+	if err := models.DB.Unscoped().Model(&models.PlatformAdmin{}).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 0 {
+		return nil
+	}
+	if err := validatePassword(password); err != nil {
+		return fmt.Errorf("CRM_BOOTSTRAP_ADMIN_PASSWORD: %w", err)
+	}
+	h, err := hashPassword(password)
 	if err != nil {
-		return
+		return err
 	}
-	models.DB.Create(&models.PlatformAdmin{
+	return models.DB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "username"}}, DoNothing: true}).Create(&models.PlatformAdmin{
 		Model:    models.Model{ID: id_generator.StringID()},
 		Username: "master",
 		Password: h,
@@ -606,7 +618,7 @@ func SeedPlatformAdmin() {
 		Role:     "super_admin",
 		Perms:    platformPresetPermissions("super_admin"),
 		Status:   1,
-	})
+	}).Error
 }
 
 // ---------- 默认角色 / 默认销售阶段种子 ----------

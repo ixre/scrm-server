@@ -39,10 +39,12 @@ func init() {
 	if err := migrate.VerifyBackendPolicies(models.DB); err != nil {
 		log.Fatalf("[core] %v", err)
 	}
-	services.SeedDefaultPlans()          // 新租户建立前先保证默认套餐存在
-	services.SeedCRMDefaults()           // 为既有租户幂等补齐默认角色/销售阶段
-	services.SeedDemoAccount()           // DEV/TEST：仅显式设置强密码时创建演示账号
-	services.SeedPlatformAdmin()         // DEV/TEST：仅显式设置强密码时创建平台账号
+	services.SeedDefaultPlans() // 新租户建立前先保证默认套餐存在
+	services.SeedCRMDefaults()  // 为既有租户幂等补齐默认角色/销售阶段
+	services.SeedDemoAccount()  // DEV/TEST：仅显式设置强密码时创建演示账号
+	if err := services.SeedPlatformAdmin(); err != nil {
+		log.Fatalf("[core] 初始化平台管理员失败: %v", err)
+	}
 	services.SeedDefaultPaymentConfigs() // 幂等创建默认支付配置占位（微信/支付宝）
 }
 
