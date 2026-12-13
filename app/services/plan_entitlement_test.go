@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 )
 
 func TestPlanEntitlementsUseCurrentTenantPlan(t *testing.T) {
@@ -46,7 +46,7 @@ func TestPlanQuotaAllWritesAndConcurrency(t *testing.T) {
 	mustCreate(t, db, &models.Tenant{Model: models.Model{ID: "1"}, Code: "a", Plan: "free", Status: 1, MaxUsers: 100, MaxCustomers: 100})
 	mustCreate(t, db, &models.Tenant{Model: models.Model{ID: "2"}, Code: "b", Plan: "free", Status: 1})
 	requireNoError(t, db.Model(&models.Plan{}).Where("code='free'").Updates(map[string]any{"max_users": 4, "max_customers": 3}).Error)
-	sql, err := migrations.Files.ReadFile("0031_plan_entitlement_quotas.sql")
+	sql, err := testschema.Files.ReadFile("0031_plan_entitlement_quotas.sql")
 	requireNoError(t, err)
 	for _, stmt := range strings.Split(string(sql), "-- migrate:statement") {
 		requireNoError(t, db.Exec(stmt).Error)

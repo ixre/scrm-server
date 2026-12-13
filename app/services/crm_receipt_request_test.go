@@ -3,7 +3,7 @@ package services
 import (
 	"core/app/constants"
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"fmt"
 	"gorm.io/gorm"
 	"sync"
@@ -14,7 +14,7 @@ import (
 func receiptRequestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := customerBusinessDB(t)
-	content, err := migrations.Files.ReadFile("0022_receipt_requests.sql")
+	content, err := testschema.Files.ReadFile("0022_receipt_requests.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(content)).Error)
 	requireNoError(t, db.Exec(string(content)).Error)

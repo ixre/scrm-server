@@ -2,7 +2,7 @@ package services
 
 import (
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"testing"
 	"time"
 )
@@ -10,7 +10,7 @@ import (
 func TestMobileUpgrade(t *testing.T) {
 	db := regressionDB(t)
 	for _, name := range []string{"0035_customer_pool_kind", "0036_pool_stage", "0037_customer_profile", "0038_customer_visit", "0039_visit_discussion", "0040_deal_target"} {
-		sql, err := migrations.Files.ReadFile(name + ".sql")
+		sql, err := testschema.Files.ReadFile(name + ".sql")
 		requireNoError(t, err)
 		for i := 0; i < 2; i++ {
 			requireNoError(t, db.Exec(string(sql)).Error)

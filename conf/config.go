@@ -164,6 +164,18 @@ func SetupSetting() error {
 		log.Printf("missing config.yaml : %s\n", err.Error())
 		return err
 	}
+	// Explicit bindings keep credentials out of the bundled container config.
+	for key, env := range map[string]string{
+		"App.Env":           "SCRM_ENV",
+		"App.Key":           "SCRM_APP_KEY",
+		"App.AutoMigration": "SCRM_AUTO_MIGRATE",
+		"DB.Password":       "SCRM_DB_PASSWORD",
+		"Redis.Password":    "SCRM_REDIS_PASSWORD",
+	} {
+		if err := viper.BindEnv(key, env); err != nil {
+			return err
+		}
+	}
 	Settings = &config{}
 	err = viper.Unmarshal(Settings)
 	if err != nil {

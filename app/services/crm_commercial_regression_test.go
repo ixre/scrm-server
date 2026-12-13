@@ -2,7 +2,7 @@ package services
 
 import (
 	"context"
-	"core/migrations"
+	"core/internal/testschema"
 	"errors"
 	"fmt"
 	"strings"
@@ -566,7 +566,7 @@ func TestLegacyRecycleMigrationRegression(t *testing.T) {
 	if err := db.Where("id = 999").Delete(&models.CrmLead{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	raw, err := migrations.Files.ReadFile("0009_recycle_legacy_records.sql")
+	raw, err := testschema.Files.ReadFile("0009_recycle_legacy_records.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

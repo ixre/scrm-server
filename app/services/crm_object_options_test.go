@@ -14,7 +14,7 @@ import (
 func objectOptionsDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := regressionDB(t)
-	ddl, err := migrations.BusinessOptionIndexStatements()
+	ddl, err := migrations.IndexStatements("business_object_options")
 	requireNoError(t, err)
 	for i := 0; i < 2; i++ {
 		for _, stmt := range ddl {

@@ -29,7 +29,7 @@ func TestCRMScaleQueries(t *testing.T) {
 	if err := db.AutoMigrate(&CrmCustomer{}, &CrmLead{}, &CrmOpportunity{}, &CrmFollowup{}, &CrmOrder{}, &CrmReceivables{}, &CrmQuote{}); err != nil {
 		t.Fatal(err)
 	}
-	indexes, err := migrations.ModelIndexStatements()
+	indexes, err := migrations.IndexStatements("explicit_model_indexes")
 	if err != nil {
 		t.Fatal(err)
 	}

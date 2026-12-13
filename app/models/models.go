@@ -63,10 +63,9 @@ func SetupDB() {
 	}
 }
 
-// SetupSchema 只建立数据库连接并自动迁移表结构（AutoMigrate），
-// 不做种子数据初始化，供迁移工具（cmd/migrate）使用，避免依赖 redis/id_generator。
+// SetupSchema 仅连接数据库，迁移工具需在模型建表前判断是否为空库。
 func SetupSchema() {
-	DB = initDB(conf.Settings.DB)
+	DB = openDB(conf.Settings.DB)
 }
 
 // AutoMigrate 同步模型表结构及查询索引。数据回填由版本化 SQL 迁移执行。
@@ -311,65 +310,10 @@ func migratedModels() []any {
 }
 
 func createModelIndexes(db *gorm.DB) error {
-	indexes, err := migrations.ModelIndexStatements()
+	indexes, err := migrations.IndexStatements("")
 	if err != nil {
 		return err
 	}
-	reminderIndexes, err := migrations.ReminderIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, reminderIndexes...)
-	channelIndexes, err := migrations.ChannelTaskIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, channelIndexes...)
-	readIndexes, err := migrations.BoundedReadIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, readIndexes...)
-	poolIndexes, err := migrations.PoolRecycleIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, poolIndexes...)
-	allocationIndexes, err := migrations.AllocationIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, allocationIndexes...)
-	businessIndexes, err := migrations.CustomerBusinessIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, businessIndexes...)
-	receiptIndexes, err := migrations.ReceiptRequestIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, receiptIndexes...)
-	financeIndexes, err := migrations.FinanceReadIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, financeIndexes...)
-	leadIndexes, err := migrations.LeadFollowupIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, leadIndexes...)
-	optionIndexes, err := migrations.BusinessOptionIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, optionIndexes...)
-	opportunityIndexes, err := migrations.OpportunityReadIndexStatements()
-	if err != nil {
-		return err
-	}
-	indexes = append(indexes, opportunityIndexes...)
 	for _, statement := range indexes {
 		if err := db.Exec(statement).Error; err != nil {
 			return fmt.Errorf("create model index: %w", err)
@@ -379,8 +323,8 @@ func createModelIndexes(db *gorm.DB) error {
 	return nil
 }
 
-// initDB 初始化数据库连接
-func initDB(c conf.DBConfig) (db *gorm.DB) {
+// openDB 初始化数据库连接
+func openDB(c conf.DBConfig) (db *gorm.DB) {
 	var err error
 
 	gormLogLevel := logger.Warn
@@ -424,8 +368,12 @@ func initDB(c conf.DBConfig) (db *gorm.DB) {
 		os.Exit(1)
 	}
 
-	err = AutoMigrate(db)
-	if err != nil {
+	return db
+}
+
+func initDB(c conf.DBConfig) *gorm.DB {
+	db := openDB(c)
+	if err := AutoMigrate(db); err != nil {
 		log.Sugar.Errorw("model auto migrate failed", "err", err)
 		os.Exit(1)
 	}

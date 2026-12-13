@@ -9,7 +9,7 @@ import (
 
 	"core/app/models"
 	"core/common/identity"
-	"core/migrations"
+	"core/internal/testschema"
 	"gorm.io/gorm"
 )
 
@@ -19,7 +19,7 @@ func reminderDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(&models.CrmTodo{}); err != nil {
 		t.Fatal(err)
 	}
-	sql, err := migrations.Files.ReadFile("0016_actionable_reminders.sql")
+	sql, err := testschema.Files.ReadFile("0016_actionable_reminders.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestReminderMigrationRetainsHistory(t *testing.T) {
 	for i, status := range []string{"pending", "done", "ignored"} {
 		mustCreate(t, db, &models.CrmTodo{Model: models.Model{ID: fmt.Sprint(700 + i)}, TenantID: "1", UserID: "10", Type: "followup", Status: status})
 	}
-	sql, err := migrations.Files.ReadFile("0016_actionable_reminders.sql")
+	sql, err := testschema.Files.ReadFile("0016_actionable_reminders.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(sql)).Error)
 	requireNoError(t, db.Exec(string(sql)).Error)

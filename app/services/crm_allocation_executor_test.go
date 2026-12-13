@@ -4,7 +4,7 @@ import (
 	"context"
 	"core/app/constants"
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"fmt"
 	"gorm.io/gorm"
 	"sync"
@@ -14,7 +14,7 @@ import (
 func allocationDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := channelWorkflowDB(t)
-	sql, err := migrations.Files.ReadFile("0020_acquisition_allocation.sql")
+	sql, err := testschema.Files.ReadFile("0020_acquisition_allocation.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(sql)).Error)
 	requireNoError(t, db.Exec(string(sql)).Error)

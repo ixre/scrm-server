@@ -2,7 +2,7 @@ package services
 
 import (
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,7 +16,7 @@ import (
 func leadFollowupDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := reminderDB(t)
-	ddl, err := migrations.Files.ReadFile("0024_lead_followup_workflow.sql")
+	ddl, err := testschema.Files.ReadFile("0024_lead_followup_workflow.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(ddl)).Error)
 	requireNoError(t, db.Exec(string(ddl)).Error)

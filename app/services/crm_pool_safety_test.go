@@ -3,7 +3,7 @@ package services
 import (
 	"core/app/constants"
 	"core/app/models"
-	"core/migrations"
+	"core/internal/testschema"
 	"fmt"
 	"gorm.io/gorm"
 	"sync"
@@ -14,7 +14,7 @@ import (
 
 func installPoolIndexes(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	sql, err := migrations.Files.ReadFile("0019_pool_recycle_indexes.sql")
+	sql, err := testschema.Files.ReadFile("0019_pool_recycle_indexes.sql")
 	requireNoError(t, err)
 	requireNoError(t, db.Exec(string(sql)).Error)
 	requireNoError(t, db.Exec(string(sql)).Error)

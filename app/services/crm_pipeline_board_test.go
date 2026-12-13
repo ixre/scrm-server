@@ -15,7 +15,7 @@ import (
 func pipelineReadDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := regressionDB(t)
-	ddl, err := migrations.OpportunityReadIndexStatements()
+	ddl, err := migrations.IndexStatements("opportunity_bounded_reads")
 	requireNoError(t, err)
 	for i := 0; i < 2; i++ {
 		for _, stmt := range ddl {

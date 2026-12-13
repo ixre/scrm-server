@@ -10,7 +10,7 @@ import (
 	"core/app/dto"
 	"core/app/models"
 	"core/common/we_work"
-	"core/migrations"
+	"core/internal/testschema"
 )
 
 func TestWecomMultiCorpRouting(t *testing.T) {
@@ -126,7 +126,7 @@ func TestWecomCorpLocalIdentifiersAndMigration(t *testing.T) {
 	requireNoError(t, db.AutoMigrate(&models.Customer{}, &models.CustomerStaff{}, &models.CustomerStaffTag{}, &models.CustomerInfo{}, &models.Tag{}, &models.TagGroup{}, &models.GroupChat{}, &models.GroupChatMember{}, &models.CustomerStatistic{}, &models.CrmChannelConfig{}, &models.StaffDepartment{}))
 	// A previously deployed global uniqueness rule must be replaced, not retained.
 	requireNoError(t, db.Exec("CREATE UNIQUE INDEX old_customer_external ON customer(ext_id)").Error)
-	content, err := migrations.Files.ReadFile("0027_wecom_multi_corp_indexes.sql")
+	content, err := testschema.Files.ReadFile("0027_wecom_multi_corp_indexes.sql")
 	requireNoError(t, err)
 	for _, stmt := range strings.Split(string(content), "-- migrate:statement") {
 		if strings.TrimSpace(stmt) != "" {
