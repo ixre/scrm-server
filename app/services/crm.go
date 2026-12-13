@@ -189,6 +189,13 @@ func (s TenantService) Create(req TenantCreateReq) (TenantCreateResult, error) {
 		if err := tx.Create(&t).Error; err != nil {
 			return err
 		}
+		if t.Standalone() {
+			// GORM applies the historical free default on INSERT for an empty string.
+			if err := tx.Model(&t).UpdateColumn("plan", "").Error; err != nil {
+				return err
+			}
+			t.Plan = ""
+		}
 		result.Tenant = t
 		// 种子默认角色/阶段（复用既有逻辑，但用 tx 而非全局 DB）
 		if err := seedTenantDefaultsTx(tx, t.ID); err != nil {
@@ -334,17 +341,21 @@ func (s TenantService) GetCurrentInfo(tenantID, userID string) (CurrentTenantInf
 	}
 	info.Name = t.Name
 	info.Code = t.Code
-	info.Plan = t.Plan
-	info.ExpireAt = t.ExpireAt
-	info.MaxUsers = t.MaxUsers
-	// 查询套餐名称
-	if t.Plan != "" {
-		var plan models.Plan
-		if err := models.DB.Where("code = ?", t.Plan).First(&plan).Error; err == nil {
-			info.PlanName = plan.Name
-			info.MaxUsers = models.PlanLimit(plan.MaxUsers, t.MaxUsers)
-			info.MaxCustomers = models.PlanLimit(plan.MaxCustomers, t.MaxCustomers)
-			_ = json.Unmarshal([]byte(plan.Modules), &info.Modules)
+	if t.Standalone() {
+		info.Modules = models.StandaloneModules()
+	} else {
+		info.Plan = t.Plan
+		info.ExpireAt = t.ExpireAt
+		info.MaxUsers = t.MaxUsers
+		// 查询套餐名称
+		if t.Plan != "" {
+			var plan models.Plan
+			if err := models.DB.Where("code = ?", t.Plan).First(&plan).Error; err == nil {
+				info.PlanName = plan.Name
+				info.MaxUsers = models.PlanLimit(plan.MaxUsers, t.MaxUsers)
+				info.MaxCustomers = models.PlanLimit(plan.MaxCustomers, t.MaxCustomers)
+				_ = json.Unmarshal([]byte(plan.Modules), &info.Modules)
+			}
 		}
 	}
 	models.DB.Model(&models.User{}).Where("tenant_id = ? AND deleted_at IS NULL AND status = 1", tenantID).Count(&info.UserCount)
@@ -905,13 +916,15 @@ func NewUser() *UserService { return &UserService{} }
 
 // UserCreateReq 创建本地用户的入参。Password 为空时生成随机初始密码（仅返回一次）。
 type UserCreateReq struct {
-	Username     string `json:"username"`
-	Name         string `json:"name"`
-	Mobile       string `json:"mobile"`
-	RoleID       string `json:"role_id"`
-	Position     string `json:"position"`
-	DepartmentID string `json:"department_id"`
-	Password     string `json:"password"`
+	Member       *StaffProfile `json:"member"`
+	Email        string        `json:"email"`
+	Username     string        `json:"username"`
+	Name         string        `json:"name"`
+	Mobile       string        `json:"mobile"`
+	RoleID       string        `json:"role_id"`
+	Position     string        `json:"position"`
+	DepartmentID string        `json:"department_id"`
+	Password     string        `json:"password"`
 }
 
 func (s UserService) Create(ctx context.Context, req UserCreateReq) (models.User, string, error) {
@@ -920,6 +933,11 @@ func (s UserService) Create(ctx context.Context, req UserCreateReq) (models.User
 	}
 	tenantID := identity.TenantID(ctx)
 
+	req.Username = strings.TrimSpace(req.Username)
+	req.Email = strings.TrimSpace(req.Email)
+	if req.Username == "" || (req.Email != "" && !strings.Contains(req.Email, "@")) {
+		return models.User{}, "", errors.New("请检查账号或邮箱")
+	}
 	if req.RoleID == "" {
 		req.RoleID = "sales"
 	}
@@ -931,6 +949,7 @@ func (s UserService) Create(ctx context.Context, req UserCreateReq) (models.User
 		Model:        models.Model{ID: id_generator.StringID()},
 		TenantID:     tenantID,
 		Username:     req.Username,
+		Email:        req.Email,
 		Name:         req.Name,
 		Mobile:       req.Mobile,
 		RoleID:       req.RoleID,
@@ -965,7 +984,10 @@ func (s UserService) Create(ctx context.Context, req UserCreateReq) (models.User
 		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id=? AND id=?", tenantID, u.RoleID).First(&role).Error; err != nil {
 			return err
 		}
-		return createCRM(tx, &u, "RoleID", "DepartmentID")
+		if err := createCRM(tx, &u, "RoleID", "DepartmentID"); err != nil {
+			return err
+		}
+		return saveStaffProfile(ctx, tx, u.ID, req.Member)
 	})
 	if err != nil {
 		log.Sugar.Errorw("crm user create failed", "err", err)
@@ -1045,14 +1067,16 @@ func (s UserService) Query(ctx context.Context, pager *app.Pager) ([]map[string]
 // 指针字段区分「未传(nil)」vs「清空(*"")」vs「赋值(*"xxx")」；
 // 未传的字段保持原值，允许管理员把字段显式清空。
 type UserUpdateReq struct {
-	Name         *string `json:"name"`
-	Mobile       *string `json:"mobile"`
-	Email        *string `json:"email"`
-	Avatar       *string `json:"avatar"`
-	RoleID       string  `json:"role_id"`
-	Position     *string `json:"position"`
-	DepartmentID string  `json:"department_id"`
-	Status       *int    `json:"status"`
+	Member       *StaffProfile `json:"member"`
+	HandoverTo   string        `json:"handover_to"`
+	Name         *string       `json:"name"`
+	Mobile       *string       `json:"mobile"`
+	Email        *string       `json:"email"`
+	Avatar       *string       `json:"avatar"`
+	RoleID       string        `json:"role_id"`
+	Position     *string       `json:"position"`
+	DepartmentID string        `json:"department_id"`
+	Status       *int          `json:"status"`
 }
 
 // resolveRoleID 把角色编码(admin/manager/sales)解析为 CrmRole.ID。
@@ -1137,6 +1161,20 @@ func (s UserService) Update(ctx context.Context, userID string, req UserUpdateRe
 			}
 		}
 		disabling := req.Status != nil && *req.Status != 1
+		if req.HandoverTo != "" {
+			if !disabling || target.Status != 1 {
+				return errors.New("仅停用在职员工时可同步交接")
+			}
+			if err := models.RequirePlanModules(tx, tenant.ID, "customer"); err != nil {
+				return err
+			}
+			if err := movePoolTx(ctx, tx, PoolMove{Action: "handover", From: userID, Target: req.HandoverTo}); err != nil {
+				return err
+			}
+		}
+		if err := saveStaffProfile(ctx, tx, userID, req.Member); err != nil {
+			return err
+		}
 		if disabling {
 			var n int64
 			if err := tx.Model(&models.CrmCustomer{}).Where("tenant_id=? AND owner_user_id=? AND pool_kind IN ('private','protected','archive')", tenant.ID, userID).Count(&n).Error; err != nil {

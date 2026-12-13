@@ -39,6 +39,13 @@ func init() {
 	if err := migrate.VerifyBackendPolicies(models.DB); err != nil {
 		log.Fatalf("[core] %v", err)
 	}
+	if conf.Standalone() {
+		if conf.StandaloneTenantCode() == "" {
+			log.Fatal("SCRM_TENANT_CODE is required")
+		}
+		services.SeedCRMDefaults()
+		return
+	}
 	services.SeedDefaultPlans() // 新租户建立前先保证默认套餐存在
 	services.SeedCRMDefaults()  // 为既有租户幂等补齐默认角色/销售阶段
 	services.SeedDemoAccount()  // DEV/TEST：仅显式设置强密码时创建演示账号

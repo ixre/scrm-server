@@ -90,6 +90,14 @@ func (s CrmPoolService) takePool(ctx context.Context, target string, ids []strin
 				return errors.New("超过客户持有上限，请减少领取数量或联系管理员调整规则")
 			}
 		}
+		var delay time.Duration
+		if !assign {
+			m, err := poolMember(tx, tenant, target)
+			if err != nil {
+				return err
+			}
+			delay = claimDelay(rule, m)
+		}
 		now := time.Now()
 		for _, c := range customers {
 			if c.PoolKind != models.PoolLegacy || (!c.InPool() && (c.OwnerUserID != "" || c.IsReassigning())) {
@@ -97,6 +105,9 @@ func (s CrmPoolService) takePool(ctx context.Context, target string, ids []strin
 			}
 			if c.IsBlacklist {
 				return errors.New("黑名单客户不可领取，请先解除黑名单")
+			}
+			if delay > 0 && c.PoolAt != nil && c.PoolAt.Add(delay).After(now) {
+				return errors.New("客户仍处于公海领取冷却期")
 			}
 			if !assign && rule.ClaimCooldownDays > 0 && c.PrevOwnerUserID == target && c.PoolAt != nil && c.PoolAt.AddDate(0, 0, rule.ClaimCooldownDays).After(now) {
 				return errors.New("客户仍处于前负责人领取冷却期")

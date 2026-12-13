@@ -1,6 +1,7 @@
 package models
 
 import (
+	"core/conf"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,6 +76,26 @@ func PlanLimit(plan, tenant int) int {
 	return plan
 }
 
+func (t Tenant) Standalone() bool {
+	return conf.Standalone() && t.Code != "" && t.Code == conf.StandaloneTenantCode()
+}
+
+func StandaloneModules() []string {
+	keys := make([]string, 0, len(PlanModuleDefs))
+	for _, def := range PlanModuleDefs {
+		keys = append(keys, def.Key)
+	}
+	return keys
+}
+
+func ActiveTenants(db *gorm.DB) *gorm.DB {
+	db = db.Where("status = 1")
+	if conf.Standalone() {
+		return db.Where("code = ? AND code <> ''", conf.StandaloneTenantCode())
+	}
+	return db.Where("expire_at IS NULL OR expire_at > ?", time.Now())
+}
+
 func TenantEntitlement(db *gorm.DB, tenantID string) (PlanEntitlement, error) {
 	var result PlanEntitlement
 	if tenantID == "" {
@@ -86,6 +107,12 @@ func TenantEntitlement(db *gorm.DB, tenantID string) (PlanEntitlement, error) {
 	}
 	if tenant.Status != 1 {
 		return result, errors.New("企业已停用")
+	}
+	if tenant.Standalone() {
+		return PlanEntitlement{Modules: StandaloneModules()}, nil
+	}
+	if conf.Standalone() {
+		return result, ErrMissingTenant
 	}
 	if tenant.ExpireAt != nil && !tenant.ExpireAt.After(time.Now()) {
 		ok, err := AutoDowngradeExpired(db, &tenant)

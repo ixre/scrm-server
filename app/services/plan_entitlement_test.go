@@ -103,3 +103,29 @@ func TestPlanQuotaAllWritesAndConcurrency(t *testing.T) {
 	requireNoError(t, db.Model(&models.Plan{}).Where("code='free'").Update("max_customers", 4).Error)
 	requireNoError(t, db.Exec("UPDATE crm_customer SET deleted_at=NULL WHERE id=101").Error)
 }
+
+func TestStandaloneTenantWithoutPlan(t *testing.T) {
+	t.Setenv("SCRM_EDITION", "standalone")
+	t.Setenv("SCRM_TENANT_CODE", "acme")
+	db := regressionDB(t)
+	expired := time.Now().Add(-time.Hour)
+	mustCreate(t, db, &models.Tenant{Model: models.Model{ID: "1"}, Code: "acme", Plan: "missing", Status: 1, ExpireAt: &expired, MaxUsers: 1, MaxCustomers: 1})
+	mustCreate(t, db, &models.Tenant{Model: models.Model{ID: "2"}, Code: "other", Plan: "missing", Status: 1})
+	ctx := testIdentity("1", "12")
+	_, err := ValidateBusinessSession(ctx, false)
+	requireNoError(t, err)
+	requireNoError(t, ValidateBusinessEntitlement(ctx, "crm_user", "Create"))
+	requireNoError(t, validatePublicTenant(db, "1", "lead"))
+	info, err := NewTenant().GetCurrentInfo("1", "12")
+	requireNoError(t, err)
+	if info.Plan != "" || info.PlanName != "" || info.MaxUsers != 0 || info.MaxCustomers != 0 || info.ExpireAt != nil || len(info.Modules) != len(models.PlanModuleDefs) {
+		t.Fatalf("unexpected standalone tenant info: %+v", info)
+	}
+	if _, err := models.TenantEntitlement(db, "2"); err == nil {
+		t.Fatal("other tenant allowed")
+	}
+	requireNoError(t, db.Model(&models.Tenant{}).Where("id=1").Update("status", 2).Error)
+	if _, err := models.TenantEntitlement(db, "1"); err == nil {
+		t.Fatal("disabled tenant allowed")
+	}
+}
