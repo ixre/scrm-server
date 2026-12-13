@@ -153,6 +153,10 @@ type TenantCreateResult struct {
 }
 
 func (s TenantService) Create(req TenantCreateReq) (TenantCreateResult, error) {
+	return createTenant(models.DB, req)
+}
+
+func createTenant(db *gorm.DB, req TenantCreateReq) (TenantCreateResult, error) {
 	var result TenantCreateResult
 	if req.Name == "" || req.Code == "" {
 		return result, errors.New("租户名称和编码不能为空")
@@ -162,12 +166,14 @@ func (s TenantService) Create(req TenantCreateReq) (TenantCreateResult, error) {
 	}
 	// 校验编码唯一
 	var cnt int64
-	models.DB.Model(&models.Tenant{}).Where("code = ?", req.Code).Count(&cnt)
+	if err := db.Model(&models.Tenant{}).Where("code = ?", req.Code).Count(&cnt).Error; err != nil {
+		return result, err
+	}
 	if cnt > 0 {
 		return result, errors.New("租户编码已存在")
 	}
 	// 事务：建租户 + 种子默认角色/阶段 + 建管理员账号
-	err := models.DB.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		t := models.Tenant{
 			Model:        models.Model{ID: id_generator.StringID()},
 			Name:         req.Name,

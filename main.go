@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net"
+	"os"
 	"time"
 
 	"core/api/pb"
@@ -40,8 +41,10 @@ func init() {
 		log.Fatalf("[core] %v", err)
 	}
 	if conf.Standalone() {
-		if conf.StandaloneTenantCode() == "" {
-			log.Fatal("SCRM_TENANT_CODE is required")
+		err := services.EnsureStandaloneTenant()
+		os.Unsetenv("SCRM_STANDALONE_ADMIN_PASSWORD")
+		if err != nil {
+			log.Fatalf("[core] 初始化独立版企业失败: %v", err)
 		}
 		services.SeedCRMDefaults()
 		return
