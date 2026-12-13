@@ -8,6 +8,7 @@ import (
 
 	"core/app/models"
 	"core/common/identity"
+	"core/conf"
 )
 
 // ValidateBusinessSession rechecks account state on every authenticated invocation.
@@ -36,6 +37,12 @@ func ValidateBusinessSession(ctx context.Context, allowExpired bool, sessionVers
 	var tenant models.Tenant
 	if err := models.DB.WithContext(ctx).Where("id = ? AND status = 1", user.TenantID).First(&tenant).Error; err != nil {
 		return 403, errors.New("企业已停用，请联系管理员")
+	}
+	if conf.Standalone() {
+		if !tenant.Standalone() {
+			return 403, models.ErrMissingTenant
+		}
+		return 0, nil
 	}
 	if !allowExpired && tenant.ExpireAt != nil && !tenant.ExpireAt.After(time.Now()) {
 		// 试用/限期免费到期自动降级免费版；付费套餐到期仍拦截续费。

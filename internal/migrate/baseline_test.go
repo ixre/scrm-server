@@ -49,7 +49,7 @@ func TestEmptySchemaBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	versions, err := appliedVersions(tx)
-	if err != nil || !versions[baseline] || versions["0040_deal_target.sql"] {
+	if err != nil || !versions[baseline] || !versions["0041_standalone_quota.sql"] || !versions["0042_mobile_staff.sql"] || versions["0040_deal_target.sql"] {
 		t.Fatalf("unexpected baseline versions %v: %v", versions, err)
 	}
 	for _, trigger := range []string{"enforce_user_plan_quota", "invalidate_staff_sessions", "protect_mapped_tenant"} {
@@ -72,6 +72,10 @@ func TestAdoptOnlyCompleteHistory(t *testing.T) {
 		t.Fatalf("premature baseline: %v", err)
 	}
 	markOtherVersionsApplied(t, db)
+	// Supply the pre-0041 tables targeted by the post-baseline migrations.
+	if err := db.Exec("CREATE TABLE tenant(id bigint); CREATE TABLE plan(id bigint); CREATE TABLE crm_pool_member(user_id bigint); CREATE TABLE crm_pool_rule(id bigint)").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := Apply(db); err != nil {
 		t.Fatal(err)
 	}

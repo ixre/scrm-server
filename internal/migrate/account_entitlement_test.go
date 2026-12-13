@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"core/app/models"
+	"core/migrations"
 	"testing"
 )
 
@@ -29,6 +30,17 @@ func TestAccountAndEntitlementMigrations(t *testing.T) {
 		}
 		if err := applyFile(db, file); err != nil {
 			t.Fatalf("migration %s not idempotent: %v", file, err)
+		}
+	}
+	if VerifyBackendPolicies(db) == nil {
+		t.Fatal("accepted missing post-baseline policies")
+	}
+	if err := db.AutoMigrate(&models.CrmPoolMember{}, &models.CrmPoolRule{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"0041_standalone_quota.sql", "0042_mobile_staff.sql"} {
+		if err := runFile(db, migrations.Files, file); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if err := VerifyBackendPolicies(db); err != nil {
@@ -63,6 +75,21 @@ func TestAccountAndEntitlementMigrations(t *testing.T) {
 		t.Fatal("quota migration inactive")
 	}
 	if err := db.Exec(`UPDATE "user" SET password='changed' WHERE id=1`).Error; err != nil {
+		t.Fatal(err)
+	}
+	tx := db.Begin()
+
+	for _, stmt := range []string{
+		"SET LOCAL scrm.standalone_tenant_hex = '74656e616e74'",
+		"UPDATE tenant SET plan='missing',expire_at=now(),max_users=1,max_customers=1 WHERE id=1",
+		`INSERT INTO "user"(id,tenant_id,username,status) VALUES(3,1,'extra',1)`,
+		"INSERT INTO crm_customer(id,tenant_id) VALUES(1,1),(2,1)",
+	} {
+		if err := tx.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Rollback().Error; err != nil {
 		t.Fatal(err)
 	}
 	var version int64

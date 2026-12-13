@@ -135,38 +135,34 @@ func runFile(db *gorm.DB, files fs.FS, name string) error {
 		return err
 	}
 
-	tx := db.Begin()
-	if tx.Error != nil {
-		return tx.Error
-	}
-	defer tx.Rollback()
-
-	// Multiple deployment processes may read the same pending version list.
-	// Share the lock with manual migration scripts and recheck after acquiring it.
-	if err := tx.Exec(migrationLock).Error; err != nil {
-		return err
-	}
-	var count int64
-	if err := tx.Table(schemaMigrationsTable).Where("version = ?", name).Count(&count).Error; err != nil {
-		return err
-	}
-	if count > 0 {
-		return tx.Commit().Error
-	}
-
-	for _, stmt := range splitStatements(string(content)) {
-		if stmt == "" {
-			continue
+	return db.Transaction(func(tx *gorm.DB) error {
+		// Multiple deployment processes may read the same pending version list.
+		// Share the lock with manual migration scripts and recheck after acquiring it.
+		if err := tx.Exec(migrationLock).Error; err != nil {
+			return err
 		}
-		if err := tx.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("statement [%s]: %w", stmt, err)
+		var count int64
+		if err := tx.Table(schemaMigrationsTable).Where("version = ?", name).Count(&count).Error; err != nil {
+			return err
 		}
-	}
+		if count > 0 {
+			return nil
+		}
 
-	if err := tx.Exec(fmt.Sprintf("INSERT INTO %s (version) VALUES (?)", schemaMigrationsTable), name).Error; err != nil {
-		return err
-	}
-	return tx.Commit().Error
+		for _, stmt := range splitStatements(string(content)) {
+			if stmt == "" {
+				continue
+			}
+			if err := tx.Exec(stmt).Error; err != nil {
+				return fmt.Errorf("statement [%s]: %w", stmt, err)
+			}
+		}
+
+		if err := tx.Exec(fmt.Sprintf("INSERT INTO %s (version) VALUES (?)", schemaMigrationsTable), name).Error; err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // Function/DO migrations use explicit line boundaries, preserving body semicolons.
