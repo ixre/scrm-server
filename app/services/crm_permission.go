@@ -157,6 +157,9 @@ func ValidateBusinessPermission(ctx context.Context, service, action string) err
 			return ErrPermissionDenied
 		}
 	}
+	if service == "crm_acquisition" && !readBusinessAction(action) {
+		return RequireCRMPermission(ctx, "crm:acquisition:manage")
+	}
 	point := "crm:" + resource + ":" + permissionAction(action)
 	mode := "write"
 	if readBusinessAction(action) {

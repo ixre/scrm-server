@@ -25,7 +25,7 @@ var businessPlanModules = func() map[string][]string {
 	add("", "crm_auth crm_platform crm_platform_admin crm_platform_stats crm_platform_log crm_tenant crm_plan crm_payment crm_tenant_order crm_storage crm_dict crm_reason_dict crm_industry_dict login util permission")
 	add("workbench", "crm_dashboard crm_todo crm_notice crm_smart_card")
 	add("customer", "crm_customer crm_contact crm_customer_tag crm_customer_setting crm_customer_loss crm_pool crm_seas_type crm_inheritance crm_dedup crm_auto_allocation crm_auto_tag crm_score crm_segment crm_care crm_scene")
-	add("lead", "crm_lead crm_lead_source")
+	add("lead", "crm_lead crm_lead_source crm_acquisition")
 	add("opportunity", "crm_opportunity crm_pipeline crm_sales_rule crm_quota crm_quote")
 	add("followup", "crm_followup crm_followup_comment crm_quick_followup crm_quick_remark crm_followup_view crm_script crm_sop crm_call_list crm_call_record")
 	add("order", "crm_order crm_order_product crm_order_attachment crm_order_progress internal_crm_attachment crm_product crm_project crm_project_task crm_project_event crm_project_file crm_aftersales crm_aftersales_type crm_aftersales_comment crm_workorder crm_workorder_type crm_workorder_pool crm_workorder_log crm_supplier crm_purchase_order crm_warehouse crm_stock_in crm_stock_out crm_stock_check crm_stock_transfer crm_stock_record")

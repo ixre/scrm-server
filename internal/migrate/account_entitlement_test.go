@@ -38,7 +38,7 @@ func TestAccountAndEntitlementMigrations(t *testing.T) {
 	if err := db.AutoMigrate(&models.CrmPoolMember{}, &models.CrmPoolRule{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"0041_standalone_quota.sql", "0042_mobile_staff.sql"} {
+	for _, file := range []string{"0041_standalone_quota.sql", "0042_mobile_staff.sql", "0043_ai_acquisition.sql"} {
 		if err := runFile(db, migrations.Files, file); err != nil {
 			t.Fatal(err)
 		}

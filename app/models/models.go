@@ -261,6 +261,7 @@ func migratedModels() []any {
 		&CrmWorkorder{},
 		&CrmCallRecord{},
 		&CrmAiAnalysis{},
+ &CrmAcquisitionPlan{}, &CrmAcquisitionProspect{}, &CrmAcquisitionContact{}, &CrmAcquisitionContactLink{}, &CrmAcquisitionTarget{}, &CrmAcquisitionJob{}, &CrmAcquisitionEvent{},
 		&CrmAftersales{},
 		&CrmLeadPool{},
 		&CrmRecycle{},

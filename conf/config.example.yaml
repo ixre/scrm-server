@@ -118,3 +118,14 @@ WecomProvider:
   # 加密回调的接收方标识；留空按 SuiteID 校验。
   ReceiveID: ""
   RedirectURL: "https://your-domain/console/crm/channel-config"
+
+# Disabled until an operator configures an approved model and a cost reservation.
+# Licensed discovery additionally requires an implementation of SourceAdapter.
+Acquisition:
+  Enabled: false
+  ModelBaseURL: ""
+  ModelAPIKeyEnv: "SCRM_ACQUISITION_MODEL_KEY"
+  Model: ""
+  ConfigVersion: "v1"
+  WebSearchURL: ""
+  MaxRequestCostFen: 0

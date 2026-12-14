@@ -49,7 +49,7 @@ func TestEmptySchemaBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	versions, err := appliedVersions(tx)
-	if err != nil || !versions[baseline] || !versions["0041_standalone_quota.sql"] || !versions["0042_mobile_staff.sql"] || versions["0040_deal_target.sql"] {
+	if err != nil || !versions[baseline] || !versions["0041_standalone_quota.sql"] || !versions["0042_mobile_staff.sql"] || !versions["0043_ai_acquisition.sql"] || versions["0040_deal_target.sql"] {
 		t.Fatalf("unexpected baseline versions %v: %v", versions, err)
 	}
 	for _, trigger := range []string{"enforce_user_plan_quota", "invalidate_staff_sessions", "protect_mapped_tenant"} {
